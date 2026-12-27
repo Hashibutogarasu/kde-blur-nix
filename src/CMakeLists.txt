@@ -15,6 +15,7 @@ replace_shader_include(shaders/upsample_core.glsl shaders/upsample_core.frag)
 set(forceblur_SOURCES
     blur.cpp
     blur.qrc
+    blurlogic.cpp
     main.cpp
     settings.cpp
 )
