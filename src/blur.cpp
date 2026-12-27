@@ -256,7 +256,7 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
     }
 
     // Don't override blur region for menus that already have one. The window geometry could include shadows.
-    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged))) {
+    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged)) && !(w->isDock() && content.has_value())) {
         // On X11, EffectWindow::contentsRect() includes GTK's client-side shadows, while on Wayland, it doesn't.
         // The content region is translated by EffectWindow::contentsRect() in BlurEffect::blurRegion, causing the
         // blur region to be off on X11. The frame region is not translated, so it is used instead.
