@@ -199,6 +199,7 @@ void BlurEffect::initBlurStrengthValues()
 
 void BlurEffect::reconfigure(ReconfigureFlags flags)
 {
+    effects->config()->reparseConfiguration();
     m_settings.read();
 
     const auto &general = blurStrengthValues[BlurLogic::strengthIndex(m_settings.general.blurStrength, blurStrengthValues.size())];
@@ -655,10 +656,6 @@ void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePain
 
     effects->prePaintWindow(view, w, data);
 
-    if (isTaskbar(w) && m_settings.dock.opacity < 100) {
-        data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
-    }
-
     if (!staticBlur && !blurArea.isEmpty()) {
         data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
     }
@@ -737,11 +734,6 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
 bool BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data)
 {
     int paintMask = mask;
-
-    if (isTaskbar(w) && m_settings.dock.opacity < 100) {
-        data.setOpacity(data.opacity() * m_settings.dock.opacity / 100.0);
-        paintMask |= PAINT_WINDOW_TRANSLUCENT;
-    }
 
     auto it = m_windows.find(w);
     if (it != m_windows.end()) {
@@ -867,9 +859,10 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
 
     const QRect backgroundRect = blurShape.boundingRect();
     const QRect deviceBackgroundRect = snapToPixelGrid(scaledRect(backgroundRect, viewport.scale()));
-    const auto opacity = w && m_settings.general.windowOpacityAffectsBlur
-        ? w->opacity() * data.opacity()
-        : data.opacity();
+    const auto opacity = (w && m_settings.general.windowOpacityAffectsBlur
+                              ? w->opacity() * data.opacity()
+                              : data.opacity())
+        * (isDock ? m_settings.dock.opacity / 100.0 : 1.0);
 
     QList<QRectF> effectiveShape;
     effectiveShape.reserve(blurShape.rectCount());

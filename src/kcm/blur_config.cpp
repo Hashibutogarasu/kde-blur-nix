@@ -94,8 +94,7 @@ void BlurEffectConfig::save()
         ? QStringLiteral("forceblur_x11")
         : QStringLiteral("forceblur");
 
-    interface.unloadEffect(effectName).waitForFinished();
-    interface.loadEffect(effectName).waitForFinished();
+    interface.reconfigureEffect(effectName).waitForFinished();
 }
 
 } // namespace KWin

@@ -538,7 +538,7 @@
          <item>
           <widget class="QLabel">
            <property name="text">
-            <string>Taskbar opacity</string>
+            <string>Taskbar background opacity</string>
            </property>
           </widget>
          </item>

@@ -11,6 +11,17 @@ target_compile_definitions(shaders_test PRIVATE SHADER_DIR="${CMAKE_SOURCE_DIR}/
 target_link_libraries(shaders_test PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME shaders_test COMMAND shaders_test)
 
+set(settings_test_SOURCES
+    settings_test.cpp
+    ${CMAKE_SOURCE_DIR}/src/settings.cpp
+    ${CMAKE_SOURCE_DIR}/src/blurlogic.cpp
+)
+kconfig_add_kcfg_files(settings_test_SOURCES ${CMAKE_SOURCE_DIR}/src/blurconfig.kcfgc)
+add_executable(settings_test ${settings_test_SOURCES})
+target_include_directories(settings_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(settings_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test KF6::ConfigGui)
+add_test(NAME settings_test COMMAND settings_test)
+
 option(BETTERBLUR_INTEGRATION_TESTS "Build the tests that run the effect inside a virtual KWin. They need a DRM render node." OFF)
 if(BETTERBLUR_INTEGRATION_TESTS)
     find_program(BETTERBLUR_DBUS_RUN_SESSION dbus-run-session REQUIRED)
