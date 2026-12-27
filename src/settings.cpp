@@ -17,6 +17,7 @@ void BlurSettings::read()
     general.contrast = BlurConfig::contrast();
     general.blurOpacity = BlurConfig::blurOpacity();
 
+    dock.separateSettings = BlurConfig::dockSeparateSettings();
     dock.blurStrength = BlurConfig::dockBlurStrength() - 1;
     dock.brightness = BlurConfig::dockBrightness();
     dock.saturation = BlurConfig::dockSaturation();

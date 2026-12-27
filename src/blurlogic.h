@@ -35,6 +35,8 @@ bool forcesBlur(bool isDock, bool blurDocks, bool matchesClass, bool whitelist);
 
 bool isPanelSized(int width, int height);
 
+int taskbarStrength(bool separateSettings, int generalStrength, int taskbarStrength);
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast);
 
 float interpolateOpacity(float start, float target, float progress);

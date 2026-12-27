@@ -424,6 +424,13 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="kcfg_DockSeparateSettings">
+         <property name="text">
+          <string>Use separate blur strength and color adjustments instead of the General settings</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QLabel">
          <property name="text">
           <string>Blur strength:</string>

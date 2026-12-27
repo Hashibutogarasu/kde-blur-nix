@@ -33,6 +33,7 @@ struct GeneralSettings
 
 struct DockSettings
 {
+    bool separateSettings;
     int blurStrength;
     float brightness;
     float saturation;

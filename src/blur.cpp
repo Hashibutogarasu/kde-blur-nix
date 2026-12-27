@@ -205,14 +205,17 @@ void BlurEffect::reconfigure(ReconfigureFlags flags)
     const auto &general = blurStrengthValues[BlurLogic::strengthIndex(m_settings.general.blurStrength, blurStrengthValues.size())];
     m_iterationCount = general.iteration;
     m_offset = general.offset;
-    const auto &dock = blurStrengthValues[BlurLogic::strengthIndex(m_settings.dock.blurStrength, blurStrengthValues.size())];
+    const int dockStrength = BlurLogic::taskbarStrength(m_settings.dock.separateSettings, m_settings.general.blurStrength, m_settings.dock.blurStrength);
+    const auto &dock = blurStrengthValues[BlurLogic::strengthIndex(dockStrength, blurStrengthValues.size())];
     m_dockIterationCount = dock.iteration;
     m_dockOffset = dock.offset;
     m_expandSize = std::max(blurOffsets[m_iterationCount - 1].expandSize, blurOffsets[m_dockIterationCount - 1].expandSize);
     effects->makeOpenGLContextCurrent();
     m_staticBlurTextures.clear();
     m_colorMatrix = colorMatrix(m_settings.general.brightness, m_settings.general.saturation, m_settings.general.contrast);
-    m_dockColorMatrix = colorMatrix(m_settings.dock.brightness, m_settings.dock.saturation, m_settings.dock.contrast);
+    m_dockColorMatrix = m_settings.dock.separateSettings
+        ? colorMatrix(m_settings.dock.brightness, m_settings.dock.saturation, m_settings.dock.contrast)
+        : m_colorMatrix;
     for (auto &[window, data] : m_windows) {
         if (data.blurItem) {
             data.blurItem->setPixelsToExpandRepaintsBelowOpaqueRegions(m_expandSize);

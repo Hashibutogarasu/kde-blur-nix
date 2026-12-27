@@ -18,7 +18,7 @@ inline bool isMenu(const EffectWindow *w)
 
 inline bool isTaskbar(const EffectWindow *w)
 {
-    return w->isDock() && BlurLogic::isPanelSized(w->width(), w->height());
+    return w->isDock() && !w->isFullScreen() && BlurLogic::isPanelSized(w->width(), w->height());
 }
 
 inline bool isDockFloating(const EffectWindow *dock, const QRegion blurRegion)

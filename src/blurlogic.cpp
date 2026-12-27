@@ -62,6 +62,11 @@ bool isPanelSized(int width, int height)
     return std::min(width, height) <= 160;
 }
 
+int taskbarStrength(bool separateSettings, int generalStrength, int taskbarStrength)
+{
+    return separateSettings ? taskbarStrength : generalStrength;
+}
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast)
 {
     QMatrix4x4 saturationMatrix;

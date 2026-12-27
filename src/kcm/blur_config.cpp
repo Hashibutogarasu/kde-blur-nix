@@ -30,6 +30,15 @@ BlurEffectConfig::BlurEffectConfig(QObject *parent, const KPluginMetaData &data)
 
     connect(ui.staticBlurImagePicker, &QPushButton::clicked, this, &BlurEffectConfig::slotStaticBlurImagePickerClicked);
 
+    const auto updateSeparateSettings = [this](bool separate) {
+        ui.kcfg_DockBlurStrength->setEnabled(separate);
+        ui.kcfg_DockBrightness->setEnabled(separate);
+        ui.kcfg_DockSaturation->setEnabled(separate);
+        ui.kcfg_DockContrast->setEnabled(separate);
+    };
+    connect(ui.kcfg_DockSeparateSettings, &QCheckBox::toggled, this, updateSeparateSettings);
+    updateSeparateSettings(ui.kcfg_DockSeparateSettings->isChecked());
+
     QFile about(":/effects/forceblur/kcm/about.html");
     if (about.open(QIODevice::ReadOnly)) {
         const auto html = about.readAll()
