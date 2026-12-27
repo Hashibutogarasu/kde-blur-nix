@@ -179,6 +179,7 @@ private:
         int refractionNormalPowLocation;
         int refractionRGBFringingLocation;
         int refractionTextureRepeatModeLocation;
+        int backgroundColorLocation;
     } m_upsamplePass;
 
     struct

@@ -10,6 +10,8 @@ uniform bool noise;
 uniform sampler2D noiseTexture;
 uniform vec2 noiseTextureSize;
 
+uniform vec4 backgroundColor;
+
 uniform float edgeSizePixels;
 uniform float refractionStrength;
 uniform float refractionNormalPow;
@@ -118,6 +120,8 @@ void main(void)
     if (noise) {
         sum += vec4(texture(noiseTexture, gl_FragCoord.xy / noiseTextureSize).rrr, 0.0);
     }
+
+    sum.rgb = mix(sum.rgb, backgroundColor.rgb, backgroundColor.a);
 
     fragColor = roundedRectangle(uv * blurSize, sum.rgb);
 }

@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QStringList>
+#include <QVector4D>
 
 namespace KWin
 {
@@ -36,6 +37,7 @@ struct DockSettings
     float brightness;
     float saturation;
     float contrast;
+    QVector4D backgroundColor;
 };
 
 struct InactiveSettings

@@ -14,6 +14,7 @@ add_library(kwin_better_blur_config MODULE ${kwin_better_blur_config_SRCS})
 target_link_libraries(kwin_better_blur_config
     KF6::KCMUtils
     KF6::CoreAddons
+    KF6::WidgetsAddons
     KF6::I18n
     Qt6::DBus
 )
