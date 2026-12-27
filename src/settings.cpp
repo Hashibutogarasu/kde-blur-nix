@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "blurconfig.h"
+#include "blurlogic.h"
 
 namespace KWin
 {
@@ -16,6 +17,15 @@ void BlurSettings::read()
     general.contrast = BlurConfig::contrast();
     general.blurOpacity = BlurConfig::blurOpacity();
 
+    dock.separateSettings = BlurConfig::dockSeparateSettings();
+    dock.blurStrength = BlurConfig::dockBlurStrength() - 1;
+    dock.brightness = BlurConfig::dockBrightness();
+    dock.saturation = BlurConfig::dockSaturation();
+    dock.contrast = BlurConfig::dockContrast();
+    dock.opacity = BlurConfig::dockOpacity();
+    const QColor dockColor = BlurConfig::dockBackgroundColor();
+    dock.backgroundColor = QVector4D(dockColor.redF(), dockColor.greenF(), dockColor.blueF(), static_cast<float>(BlurConfig::dockBackgroundColorStrength()));
+
     inactive.enable = BlurConfig::inactiveBlur();
     inactive.blurStrengthMultiplier = BlurConfig::inactiveBlurStrengthMultiplier();
     inactive.brightnessMultiplier = BlurConfig::inactiveBrightnessMultiplier();
@@ -27,38 +37,9 @@ void BlurSettings::read()
     inactive.windowOpacity = BlurConfig::inactiveWindowOpacity();
     inactive.moveOpacity = BlurConfig::inactiveMoveOpacity();
     inactive.resizeOpacity = BlurConfig::inactiveResizeOpacity();
-    inactive.excludedClasses.clear();
-    for (const auto &line : BlurConfig::inactiveExcludedClasses().split("\n", Qt::SkipEmptyParts)) {
-        inactive.excludedClasses << line.trimmed();
-    }
+    inactive.excludedClasses = BlurLogic::parseExcludedClasses(BlurConfig::inactiveExcludedClasses());
 
-    forceBlur.windowClasses.clear();
-    const auto blank = QStringLiteral("blank");
-    for (const auto &line : BlurConfig::windowClasses().split("\n", Qt::SkipEmptyParts)) {
-        QString unescaped = "";
-        bool consumed = false;
-        for (qsizetype i = 0; i < line.size(); i++) {
-            const auto character = line[i];
-            if (character == QChar('$') && !consumed) {
-                consumed = true;
-                continue;
-            }
-            if (consumed) {
-                const qsizetype skips = blank.size();
-                if (line.mid(i, skips) == blank) {
-                    consumed = false;
-                    i += skips - 1;
-                    continue;
-                }
-            }
-            consumed = false;
-            unescaped += character;
-        }
-        if (consumed) {
-            unescaped += QChar('$');
-        }
-        forceBlur.windowClasses << unescaped;
-    }
+    forceBlur.windowClasses = BlurLogic::parseWindowClasses(BlurConfig::windowClasses());
     forceBlur.windowClassMatchingMode = BlurConfig::blurMatching() ? WindowClassMatchingMode::Whitelist : WindowClassMatchingMode::Blacklist;
     forceBlur.blurDecorations = BlurConfig::blurDecorations();
     forceBlur.blurMenus = BlurConfig::blurMenus();

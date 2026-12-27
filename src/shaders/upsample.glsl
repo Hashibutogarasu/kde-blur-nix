@@ -1,3 +1,5 @@
+#version 140
+
 #include "roundedcorners.glsl"
 
 uniform sampler2D texUnit;
@@ -8,13 +10,16 @@ uniform bool noise;
 uniform sampler2D noiseTexture;
 uniform vec2 noiseTextureSize;
 
+uniform vec4 backgroundColor;
+
 uniform float edgeSizePixels;
 uniform float refractionStrength;
 uniform float refractionNormalPow;
 uniform float refractionRGBFringing;
 uniform int refractionTextureRepeatMode;
 
-varying vec2 uv;
+in vec2 uv;
+out vec4 fragColor;
 
 vec2 applyTextureRepeatMode(vec2 coord)
 {
@@ -66,7 +71,7 @@ void main(void)
     float weightSum = 12.0;
     vec4 sum = vec4(0, 0, 0, 0);
 
-    if (refractionStrength > 0) {
+    if (refractionStrength > 0.0) {
         vec2 halfBlurSize = 0.5 * blurSize;
         vec2 position = uv * blurSize - halfBlurSize.xy;
         float dist = roundedRectangleDist(position, halfBlurSize, edgeSizePixels);
@@ -96,25 +101,27 @@ void main(void)
 
         for (int i = 0; i < 8; ++i) {
             vec2 off = offsets[i] * offset;
-            sum.r += texture2D(texUnit, coordR + off).r * weights[i];
-            sum.g += texture2D(texUnit, coordG + off).g * weights[i];
-            sum.b += texture2D(texUnit, coordB + off).b * weights[i];
-            sum.a += texture2D(texUnit, coordG + off).a * weights[i];
+            sum.r += texture(texUnit, coordR + off).r * weights[i];
+            sum.g += texture(texUnit, coordG + off).g * weights[i];
+            sum.b += texture(texUnit, coordB + off).b * weights[i];
+            sum.a += texture(texUnit, coordG + off).a * weights[i];
         }
 
         sum /= weightSum;
     } else {
         for (int i = 0; i < 8; ++i) {
             vec2 off = offsets[i] * offset;
-            sum += texture2D(texUnit, uv + off) * weights[i];
+            sum += texture(texUnit, uv + off)  * weights[i];
         }
 
         sum /= weightSum;
     }
 
     if (noise) {
-        sum += vec4(texture2D(noiseTexture, gl_FragCoord.xy / noiseTextureSize).rrr, 0.0);
+        sum += vec4(texture(noiseTexture, gl_FragCoord.xy / noiseTextureSize).rrr, 0.0);
     }
 
-    gl_FragColor = roundedRectangle(uv * blurSize, sum.rgb);
+    sum.rgb = mix(sum.rgb, backgroundColor.rgb, backgroundColor.a);
+
+    fragColor = roundedRectangle(uv * blurSize, sum.rgb);
 }

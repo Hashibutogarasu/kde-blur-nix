@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QStringList>
+#include <QVector4D>
 
 namespace KWin
 {
@@ -28,6 +29,17 @@ struct GeneralSettings
     float saturation;
     float contrast;
     int blurOpacity;
+};
+
+struct DockSettings
+{
+    bool separateSettings;
+    int blurStrength;
+    float brightness;
+    float saturation;
+    float contrast;
+    int opacity;
+    QVector4D backgroundColor;
 };
 
 struct InactiveSettings
@@ -88,6 +100,7 @@ class BlurSettings
 {
 public:
     GeneralSettings general{};
+    DockSettings dock{};
     InactiveSettings inactive{};
     ForceBlurSettings forceBlur{};
     RoundedCornersSettings roundedCorners{};

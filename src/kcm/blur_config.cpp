@@ -10,6 +10,8 @@
 // KConfigSkeleton
 #include "blurconfig.h"
 
+#include "taskbarappearance.h"
+
 #include <KPluginFactory>
 #include "kwineffects_interface.h"
 
@@ -29,6 +31,15 @@ BlurEffectConfig::BlurEffectConfig(QObject *parent, const KPluginMetaData &data)
     addConfig(BlurConfig::self(), widget());
 
     connect(ui.staticBlurImagePicker, &QPushButton::clicked, this, &BlurEffectConfig::slotStaticBlurImagePickerClicked);
+
+    const auto updateSeparateSettings = [this](bool separate) {
+        ui.kcfg_DockBlurStrength->setEnabled(separate);
+        ui.kcfg_DockBrightness->setEnabled(separate);
+        ui.kcfg_DockSaturation->setEnabled(separate);
+        ui.kcfg_DockContrast->setEnabled(separate);
+    };
+    connect(ui.kcfg_DockSeparateSettings, &QCheckBox::toggled, this, updateSeparateSettings);
+    updateSeparateSettings(ui.kcfg_DockSeparateSettings->isChecked());
 
     QFile about(":/effects/forceblur/kcm/about.html");
     if (about.open(QIODevice::ReadOnly)) {
@@ -86,15 +97,17 @@ void BlurEffectConfig::save()
 {
     KCModule::save();
 
+    TaskbarAppearance::apply(KSharedConfig::openConfig(QStringLiteral("plasmarc")), BlurConfig::dockAppearance());
+
     OrgKdeKwinEffectsInterface interface(QStringLiteral("org.kde.KWin"),
                                          QStringLiteral("/Effects"),
                                          QDBusConnection::sessionBus());
 
-    if (QGuiApplication::platformName() == QStringLiteral("xcb")) {
-        interface.reconfigureEffect(QStringLiteral("forceblur_x11"));
-    } else {
-        interface.reconfigureEffect(QStringLiteral("forceblur"));
-    }
+    const QString effectName = QGuiApplication::platformName() == QStringLiteral("xcb")
+        ? QStringLiteral("forceblur_x11")
+        : QStringLiteral("forceblur");
+
+    interface.reconfigureEffect(effectName).waitForFinished();
 }
 
 } // namespace KWin

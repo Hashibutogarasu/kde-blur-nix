@@ -12,8 +12,11 @@
 #include "opengl/glutils.h"
 #include "scene/item.h"
 
+#include "blurlogic.h"
 #include "settings.h"
 #include "window.h"
+
+#include <KConfigWatcher>
 
 #include <QList>
 
@@ -22,15 +25,10 @@
 
 namespace KWin
 {
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
 using BlurOutput = LogicalOutput;
 using BlurRegion = Region;
-#else
-using BlurOutput = Output;
-using BlurRegion = QRegion;
-#endif
 
-class BlurManagerInterface;
+class BackgroundEffectItem;
 
 struct BlurRenderData
 {
@@ -47,13 +45,12 @@ struct BlurEffectData
 
     /// The region that should be blurred behind the frame
     std::optional<QRegion> frame;
-
     /// The render data per screen. Screens can have different color spaces.
     std::unordered_map<BlurOutput *, BlurRenderData> render;
 
-    ItemEffect windowEffect;
+    std::unique_ptr<BackgroundEffectItem> blurItem;
 
-    bool hasWindowBehind;
+    bool hasWindowBehind = false;
 
     // Window opacity animation (mimics old.js translucency effect)
     float windowOpacity = 1.0f;           // Current rendered opacity
@@ -75,13 +72,9 @@ public:
     static bool enabledByDefault();
 
     void reconfigure(ReconfigureFlags flags) override;
-    void prePaintScreen(ScreenPrePaintData &data, std::chrono::milliseconds presentTime) override;
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-    void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime) override;
-#else
-    void prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime) override;
-#endif
-    void drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data) override;
+    void prePaintScreen(ScreenPrePaintData &data) override;
+    void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override;
+    [[nodiscard]] bool drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data) override;
 
     bool provides(Feature feature) override;
     bool isActive() const override;
@@ -188,6 +181,7 @@ private:
         int refractionNormalPowLocation;
         int refractionRGBFringingLocation;
         int refractionTextureRepeatModeLocation;
+        int backgroundColorLocation;
     } m_upsamplePass;
 
     struct
@@ -206,12 +200,12 @@ private:
 
     bool m_valid = false;
     long net_wm_blur_region = 0;
-    QRegion m_paintedArea; // keeps track of all painted areas (from bottom to top)
-    QRegion m_currentBlur; // keeps track of the currently blured area of the windows(from bottom to top)
     BlurOutput *m_currentScreen = nullptr;
 
     size_t m_iterationCount; // number of times the texture will be downsized to half size
     int m_offset;
+    size_t m_dockIterationCount;
+    int m_dockOffset;
     int m_expandSize;
 
     std::unique_ptr<GLTexture> noiseTexture;
@@ -219,23 +213,10 @@ private:
     int noiseTextureStength = 0;
 
     BlurSettings m_settings;
+    KConfigWatcher::Ptr m_configWatcher;
 
-    struct OffsetStruct
-    {
-        float minOffset;
-        float maxOffset;
-        int expandSize;
-    };
-
-    QList<OffsetStruct> blurOffsets;
-
-    struct BlurValuesStruct
-    {
-        int iteration;
-        float offset;
-    };
-
-    QList<BlurValuesStruct> blurStrengthValues;
+    QList<BlurLogic::OffsetStruct> blurOffsets;
+    QList<BlurLogic::BlurValuesStruct> blurStrengthValues;
 
     std::unordered_map<const BlurOutput *, std::unique_ptr<GLTexture>> m_staticBlurTextures;
 
@@ -243,6 +224,7 @@ private:
     QList<const EffectWindow*> m_blurWhenTransformed;
 
     QMatrix4x4 m_colorMatrix;
+    QMatrix4x4 m_dockColorMatrix;
 
     QMap<EffectWindow *, QMetaObject::Connection> windowBlurChangedConnections;
     QMap<EffectWindow *, QMetaObject::Connection> windowFrameGeometryChangedConnections;
@@ -259,9 +241,6 @@ private:
     std::vector<EffectWindow *> m_allWindows;
 
     EffectWindow *m_activeWindow = nullptr;
-
-    static BlurManagerInterface *s_blurManager;
-    static QTimer *s_blurManagerRemoveTimer;
 };
 
 inline bool BlurEffect::provides(Effect::Feature feature)

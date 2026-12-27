@@ -5,6 +5,8 @@
 , kwin
 , wrapQtAppsHook
 , qttools
+, qtwayland
+, qtsvg
 }:
 
 stdenv.mkDerivation rec {
@@ -12,6 +14,10 @@ stdenv.mkDerivation rec {
   version = "1.5.0";
 
   src = ./..;
+
+  cmakeFlags = [ "-DBUILD_TESTING=ON" ];
+
+  doCheck = true;
 
   nativeBuildInputs = [
     cmake
@@ -22,6 +28,8 @@ stdenv.mkDerivation rec {
   buildInputs = [
     kwin
     qttools
+    qtwayland
+    qtsvg
   ];
 
   meta = with lib; {

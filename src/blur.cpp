@@ -10,20 +10,23 @@
 // KConfigSkeleton
 #include "blurconfig.h"
 
-#include "core/pixelgrid.h"
 #include "core/rendertarget.h"
 #include "core/renderviewport.h"
 #include "effect/effecthandler.h"
 #include "opengl/glutils.h"
 #include "opengl/glplatform.h"
+#include "scene/backgroundeffectitem.h"
 #include "scene/decorationitem.h"
+#include "scene/scene.h"
 #include "scene/surfaceitem.h"
 #include "scene/windowitem.h"
 #include "utils.h"
 #include "utils/xcbutils.h"
-#include "wayland/blur.h"
+#include "wayland/backgroundeffect_v1.h"
 #include "wayland/display.h"
 #include "wayland/surface.h"
+#include "wayland_server.h"
+#include "x11window.h"
 
 #include <QGuiApplication>
 #include <QImage>
@@ -53,7 +56,6 @@ static void ensureResources()
 
 namespace KWin
 {
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
 static QRegion toQRegion(const Region &region)
 {
     return static_cast<QRegion>(region);
@@ -68,32 +70,19 @@ static bool isInfiniteBlurRegion(const Region &region)
 {
     return region == Region::infinite();
 }
-#else
-static const QRegion &toQRegion(const QRegion &region)
-{
-    return region;
-}
 
-static QRegion toBlurRegion(const QRegion &region)
+static QRect toQRect(const RectF &rect)
 {
-    return region;
+    return QRect(rect.toRect());
 }
-
-static bool isInfiniteBlurRegion(const QRegion &region)
-{
-    return region == infiniteRegion();
-}
-#endif
 
 static const QByteArray s_blurAtomName = QByteArrayLiteral("_KDE_NET_WM_BLUR_BEHIND_REGION");
-
-BlurManagerInterface *BlurEffect::s_blurManager = nullptr;
-QTimer *BlurEffect::s_blurManagerRemoveTimer = nullptr;
 
 BlurEffect::BlurEffect()
 {
     BlurConfig::instance(effects->config());
     ensureResources();
+    initBlurStrengthValues();
 
     m_downsamplePass.shader = ShaderManager::instance()->generateShaderFromFile(ShaderTrait::MapTexture,
                                                                                 QStringLiteral(":/effects/forceblur/shaders/vertex.vert"),
@@ -133,6 +122,7 @@ BlurEffect::BlurEffect()
         m_upsamplePass.refractionNormalPowLocation = m_upsamplePass.shader->uniformLocation("refractionNormalPow");
         m_upsamplePass.refractionRGBFringingLocation = m_upsamplePass.shader->uniformLocation("refractionRGBFringing");
         m_upsamplePass.refractionTextureRepeatModeLocation = m_upsamplePass.shader->uniformLocation("refractionTextureRepeatMode");
+        m_upsamplePass.backgroundColorLocation = m_upsamplePass.shader->uniformLocation("backgroundColor");
     }
 
     m_texture.shader = ShaderManager::instance()->generateShaderFromFile(ShaderTrait::MapTexture,
@@ -152,28 +142,23 @@ BlurEffect::BlurEffect()
         m_texture.opacityLocation = m_texture.shader->uniformLocation("opacity");
     }
 
-    initBlurStrengthValues();
     reconfigure(ReconfigureAll);
 
     m_activeWindow = effects->activeWindow();
+
+    m_configWatcher = KConfigWatcher::create(effects->config());
+    connect(m_configWatcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == QLatin1String("Effect-blurplus")) {
+            reconfigure(ReconfigureAll);
+        }
+    });
 
     if (effects->xcbConnection()) {
         net_wm_blur_region = effects->announceSupportProperty(s_blurAtomName, this);
     }
 
     if (effects->waylandDisplay()) {
-        if (!s_blurManagerRemoveTimer) {
-            s_blurManagerRemoveTimer = new QTimer(QCoreApplication::instance());
-            s_blurManagerRemoveTimer->setSingleShot(true);
-            s_blurManagerRemoveTimer->callOnTimeout([]() {
-                s_blurManager->remove();
-                s_blurManager = nullptr;
-            });
-        }
-        s_blurManagerRemoveTimer->stop();
-        if (!s_blurManager) {
-            s_blurManager = new BlurManagerInterface(effects->waylandDisplay(), s_blurManagerRemoveTimer);
-        }
+        waylandServer()->backgroundEffectManager()->addBlurCapability();
     }
 
     connect(effects, &EffectsHandler::windowAdded, this, &BlurEffect::slotWindowAdded);
@@ -196,83 +181,46 @@ BlurEffect::BlurEffect()
     }
 
     m_valid = true;
+    qCInfo(KWIN_BLUR) << "ready to blur";
 }
 
 BlurEffect::~BlurEffect()
 {
-    // When compositing is restarted, avoid removing the manager immediately.
-    if (s_blurManager) {
-        s_blurManagerRemoveTimer->start(1000);
+    if (effects->waylandDisplay()) {
+        waylandServer()->backgroundEffectManager()->removeBlurCapability();
     }
 }
 
 void BlurEffect::initBlurStrengthValues()
 {
-    // This function creates an array of blur strength values that are evenly distributed
-
-    // The range of the slider on the blur settings UI
-    int numOfBlurSteps = 15;
-    int remainingSteps = numOfBlurSteps;
-
-    /*
-     * Explanation for these numbers:
-     *
-     * The texture blur amount depends on the downsampling iterations and the offset value.
-     * By changing the offset we can alter the blur amount without relying on further downsampling.
-     * But there is a minimum and maximum value of offset per downsample iteration before we
-     * get artifacts.
-     *
-     * The minOffset variable is the minimum offset value for an iteration before we
-     * get blocky artifacts because of the downsampling.
-     *
-     * The maxOffset value is the maximum offset value for an iteration before we
-     * get diagonal line artifacts because of the nature of the dual kawase blur algorithm.
-     *
-     * The expandSize value is the minimum value for an iteration before we reach the end
-     * of a texture in the shader and sample outside of the area that was copied into the
-     * texture from the screen.
-     */
-
-    // {minOffset, maxOffset, expandSize}
-    blurOffsets.append({1.0, 2.0, 10}); // Down sample size / 2
-    blurOffsets.append({2.0, 3.0, 20}); // Down sample size / 4
-    blurOffsets.append({2.0, 5.0, 50}); // Down sample size / 8
-    blurOffsets.append({3.0, 8.0, 150}); // Down sample size / 16
-    // blurOffsets.append({5.0, 10.0, 400}); // Down sample size / 32
-    // blurOffsets.append({7.0, ?.0});       // Down sample size / 64
-
-    float offsetSum = 0;
-
-    for (int i = 0; i < blurOffsets.size(); i++) {
-        offsetSum += blurOffsets[i].maxOffset - blurOffsets[i].minOffset;
-    }
-
-    for (int i = 0; i < blurOffsets.size(); i++) {
-        int iterationNumber = std::ceil((blurOffsets[i].maxOffset - blurOffsets[i].minOffset) / offsetSum * numOfBlurSteps);
-        remainingSteps -= iterationNumber;
-
-        if (remainingSteps < 0) {
-            iterationNumber += remainingSteps;
-        }
-
-        float offsetDifference = blurOffsets[i].maxOffset - blurOffsets[i].minOffset;
-
-        for (int j = 1; j <= iterationNumber; j++) {
-            // {iteration, offset}
-            blurStrengthValues.append({i + 1, blurOffsets[i].minOffset + (offsetDifference / iterationNumber) * j});
-        }
-    }
+    blurOffsets = BlurLogic::blurOffsets();
+    blurStrengthValues = BlurLogic::blurStrengthValues(blurOffsets);
 }
 
 void BlurEffect::reconfigure(ReconfigureFlags flags)
 {
+    effects->config()->reparseConfiguration();
     m_settings.read();
 
-    m_iterationCount = blurStrengthValues[m_settings.general.blurStrength].iteration;
-    m_offset = blurStrengthValues[m_settings.general.blurStrength].offset;
-    m_expandSize = blurOffsets[m_iterationCount - 1].expandSize;
+    const auto &general = blurStrengthValues[BlurLogic::strengthIndex(m_settings.general.blurStrength, blurStrengthValues.size())];
+    m_iterationCount = general.iteration;
+    m_offset = general.offset;
+    const int dockStrength = BlurLogic::taskbarStrength(m_settings.dock.separateSettings, m_settings.general.blurStrength, m_settings.dock.blurStrength);
+    const auto &dock = blurStrengthValues[BlurLogic::strengthIndex(dockStrength, blurStrengthValues.size())];
+    m_dockIterationCount = dock.iteration;
+    m_dockOffset = dock.offset;
+    m_expandSize = std::max(blurOffsets[m_iterationCount - 1].expandSize, blurOffsets[m_dockIterationCount - 1].expandSize);
+    effects->makeOpenGLContextCurrent();
     m_staticBlurTextures.clear();
     m_colorMatrix = colorMatrix(m_settings.general.brightness, m_settings.general.saturation, m_settings.general.contrast);
+    m_dockColorMatrix = m_settings.dock.separateSettings
+        ? colorMatrix(m_settings.dock.brightness, m_settings.dock.saturation, m_settings.dock.contrast)
+        : m_colorMatrix;
+    for (auto &[window, data] : m_windows) {
+        if (data.blurItem) {
+            data.blurItem->setPixelsToExpandRepaintsBelowOpaqueRegions(m_expandSize);
+        }
+    }
 
     for (EffectWindow *w : effects->stackingOrder()) {
         updateBlurRegion(w);
@@ -288,27 +236,24 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
     std::optional<QRegion> frame;
 
     if (net_wm_blur_region != XCB_ATOM_NONE) {
-        const QByteArray value = w->readProperty(net_wm_blur_region, XCB_ATOM_CARDINAL, 32);
-        QRegion region;
-        if (value.size() > 0 && !(value.size() % (4 * sizeof(uint32_t)))) {
-            const uint32_t *cardinals = reinterpret_cast<const uint32_t *>(value.constData());
-            for (unsigned int i = 0; i < value.size() / sizeof(uint32_t);) {
-                int x = cardinals[i++];
-                int y = cardinals[i++];
-                int w = cardinals[i++];
-                int h = cardinals[i++];
-                region += Xcb::fromXNative(QRect(x, y, w, h)).toRect();
+        if (const auto x11Window = qobject_cast<X11Window *>(w->window())) {
+            Xcb::Property wmBlurRegionProperty(false, x11Window->window(), net_wm_blur_region, XCB_ATOM_CARDINAL, 0, 32768);
+            if (const auto cardinals = wmBlurRegionProperty.array<uint32_t>()) {
+                if (const auto parsed = BlurLogic::parseX11BlurRegion(std::span<const uint32_t>(cardinals->data(), cardinals->size()))) {
+                    QRegion region;
+                    for (const QRect &rect : parsed->rects) {
+                        region += toQRect(Xcb::fromXNative(Rect(rect)));
+                    }
+                    content = region;
+                }
             }
-        }
-        if (!value.isNull()) {
-            content = region;
         }
     }
 
     SurfaceInterface *surf = w->surface();
 
-    if (surf && surf->blur()) {
-        content = static_cast<QRegion>(surf->blur()->region());
+    if (surf && !surf->blurRegion().isEmpty()) {
+        content = static_cast<QRegion>(surf->blurRegion().rounded());
     }
 
     if (auto internal = w->internalWindow()) {
@@ -323,20 +268,21 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
     }
 
     // Don't override blur region for menus that already have one. The window geometry could include shadows.
-    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged))) {
+    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged)) && !(isTaskbar(w) && content.has_value())) {
         // On X11, EffectWindow::contentsRect() includes GTK's client-side shadows, while on Wayland, it doesn't.
         // The content region is translated by EffectWindow::contentsRect() in BlurEffect::blurRegion, causing the
         // blur region to be off on X11. The frame region is not translated, so it is used instead.
         const auto isX11WithCSD = w->isX11Client() && w->frameGeometry() != w->bufferGeometry();
         if (!isX11WithCSD) {
-            content = w->contentsRect().translated(-w->contentsRect().topLeft()).toRect();
+            content = QRegion(toQRect(w->contentsRect().translated(-w->contentsRect().topLeft())));
         }
         if (isX11WithCSD || (m_settings.forceBlur.blurDecorations && w->decoration())) {
-            frame = w->frameGeometry().translated(-w->x(), -w->y()).toRect();
+            frame = QRegion(toQRect(w->frameGeometry().translated(-w->x(), -w->y())));
         }
     }
 
     bool hasBlurRegion = content.has_value() || frame.has_value();
+    qCInfo(KWIN_BLUR) << "updateBlurRegion" << w->caption() << "content" << content.has_value() << "frame" << frame.has_value();
     bool needsTranslucencyTracking = m_settings.inactive.windowTranslucency
         && !isExcludedFromTranslucency(w);
 
@@ -346,7 +292,13 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
         data.content = content;
         data.frame = frame;
         if (hasBlurRegion) {
-            data.windowEffect = ItemEffect(w->windowItem());
+            if (!data.blurItem) {
+                data.blurItem = std::make_unique<BackgroundEffectItem>(w->windowItem());
+            }
+            data.blurItem->setPixelsToExpandRepaintsBelowOpaqueRegions(m_expandSize);
+            data.blurItem->setEffectBoundingRect(RectF(blurRegion(w).boundingRect()));
+        } else {
+            data.blurItem.reset();
         }
 
         if (isNew) {
@@ -378,6 +330,8 @@ bool BlurEffect::hasStaticBlur(EffectWindow *w)
 
 void BlurEffect::slotWindowAdded(EffectWindow *w)
 {
+    qCInfo(KWIN_BLUR) << "windowAdded" << w->caption();
+
     SurfaceInterface *surf = w->surface();
 
     if (surf) {
@@ -404,6 +358,15 @@ void BlurEffect::slotWindowAdded(EffectWindow *w)
 
     if (auto internal = w->internalWindow()) {
         internal->installEventFilter(this);
+    }
+
+    if (w->isDesktop()) {
+        connect(w->window(), &Window::damaged, this, [this, w]() {
+            if (m_settings.staticBlur.enable && m_settings.staticBlur.imageSource == StaticBlurImageSource::DesktopWallpaper) {
+                effects->makeOpenGLContextCurrent();
+                m_staticBlurTextures.erase(effects->waylandDisplay() ? w->window()->output() : nullptr);
+            }
+        });
     }
 
     connect(w, &EffectWindow::windowDecorationChanged, this, &BlurEffect::setupDecorationConnections);
@@ -616,8 +579,8 @@ QRegion BlurEffect::decorationBlurRegion(const EffectWindow *w) const
         return QRegion();
     }
 
-    QRect decorationRect = w->decoration()->rect().toAlignedRect();
-    QRegion decorationRegion = QRegion(decorationRect) - w->contentsRect().toRect();
+    QRect decorationRect = toQRect(w->decoration()->rect().toAlignedRect());
+    QRegion decorationRegion = QRegion(decorationRect) - toQRect(w->contentsRect());
     //! we return only blurred regions that belong to decoration region
     return decorationRegion.intersected(w->decoration()->blurRegion());
 }
@@ -633,12 +596,12 @@ QRegion BlurEffect::blurRegion(EffectWindow *w) const
             if (content->isEmpty()) {
                 // An empty region means that the blur effect should be enabled
                 // for the whole window.
-                region = w->rect().toRect();
+                region = toQRect(w->rect());
             } else {
                 if (frame.has_value()) {
                     region = frame.value();
                 }
-                region += content->translated(w->contentsRect().topLeft().toPoint()) & w->contentsRect().toRect();
+                region += content->translated(toQRect(w->contentsRect()).topLeft()) & toQRect(w->contentsRect());
             }
         } else if (frame.has_value()) {
             region = frame.value();
@@ -648,58 +611,21 @@ QRegion BlurEffect::blurRegion(EffectWindow *w) const
     return region;
 }
 
-void BlurEffect::prePaintScreen(ScreenPrePaintData &data, std::chrono::milliseconds presentTime)
+void BlurEffect::prePaintScreen(ScreenPrePaintData &data)
 {
-    m_paintedArea = QRegion();
-    m_currentBlur = QRegion();
     m_currentScreen = effects->waylandDisplay() ? data.screen : nullptr;
 
-    effects->prePaintScreen(data, presentTime);
+    effects->prePaintScreen(data);
 }
 
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime)
-#else
-void BlurEffect::prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime)
-#endif
+void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data)
 {
-    // this effect relies on prePaintWindow being called in the bottom to top order
-
     // in case this window has regions to be blurred
-    const QRegion blurArea = blurRegion(w).translated(w->pos().toPoint());
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-    QRegion devicePaint = static_cast<QRegion>(data.devicePaint);
-    QRegion deviceOpaque = static_cast<QRegion>(data.deviceOpaque);
-#else
-    QRegion devicePaint = data.paint;
-    QRegion deviceOpaque = data.opaque;
-#endif
+    const QRegion blurArea = blurRegion(w).translated(toQRect(RectF(w->pos(), QSizeF())).topLeft());
 
-    bool staticBlur = hasStaticBlur(w) && m_staticBlurTextures.contains(m_currentScreen) && !blurArea.isEmpty();
-    if (staticBlur) {
-        if (!m_settings.general.windowOpacityAffectsBlur) {
-            deviceOpaque += blurArea;
-        }
-
-        int topCornerRadius;
-        int bottomCornerRadius;
-        if (isMenu(w)) {
-            topCornerRadius = bottomCornerRadius = std::ceil(m_settings.roundedCorners.menuRadius);
-        } else if (w->isDock()) {
-            topCornerRadius = bottomCornerRadius = std::ceil(m_settings.roundedCorners.dockRadius);
-        } else {
-            topCornerRadius = std::ceil(m_settings.roundedCorners.windowTopRadius);
-            bottomCornerRadius = std::ceil(m_settings.roundedCorners.windowBottomRadius);
-        }
-
-        if (!w->isDock() || (w->isDock() && isDockFloating(w, blurArea))) {
-            const QRect blurRect = blurArea.boundingRect();
-            deviceOpaque -= QRect(blurRect.x(), blurRect.y(), topCornerRadius, topCornerRadius);
-            deviceOpaque -= QRect(blurRect.x() + blurRect.width() - topCornerRadius, blurRect.y(), topCornerRadius, topCornerRadius);
-            deviceOpaque -= QRect(blurRect.x(), blurRect.y() + blurRect.height() - bottomCornerRadius, bottomCornerRadius, bottomCornerRadius);
-            deviceOpaque -= QRect(blurRect.x() + blurRect.width() - bottomCornerRadius, blurRect.y() + blurRect.height() - bottomCornerRadius, bottomCornerRadius, bottomCornerRadius);
-            data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
-        }
+    const bool staticBlur = hasStaticBlur(w) && m_staticBlurTextures.contains(m_currentScreen) && !blurArea.isEmpty();
+    if (staticBlur && (!w->isDock() || isDockFloating(w, blurArea))) {
+        data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
     }
 
     if (m_settings.staticBlur.enable) {
@@ -724,72 +650,23 @@ void BlurEffect::prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::
                 }
 
                 if (hadWindowBehind != it->second.hasWindowBehind) {
-                    devicePaint += blurArea;
-                    deviceOpaque -= blurArea;
+                    effects->addRepaint(Region(blurArea));
                 }
             }
         }
 
-        if (m_settings.staticBlur.imageSource == StaticBlurImageSource::DesktopWallpaper && w->isDesktop() && w->frameGeometry() == devicePaint.boundingRect()) {
-            m_staticBlurTextures.erase(m_currentScreen);
-        }
     }
 
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-    data.devicePaint = Region(devicePaint);
-    data.deviceOpaque = Region(deviceOpaque);
-    effects->prePaintWindow(view, w, data, presentTime);
-    devicePaint = static_cast<QRegion>(data.devicePaint);
-    deviceOpaque = static_cast<QRegion>(data.deviceOpaque);
-#else
-    data.paint = devicePaint;
-    data.opaque = deviceOpaque;
-    effects->prePaintWindow(w, data, presentTime);
-    devicePaint = data.paint;
-    deviceOpaque = data.opaque;
-#endif
+    effects->prePaintWindow(view, w, data);
 
-    if (!staticBlur) {
-        const QRegion oldOpaque = deviceOpaque;
-        if (deviceOpaque.intersects(m_currentBlur)) {
-            // to blur an area partially we have to shrink the opaque area of a window
-            QRegion newOpaque;
-            for (const QRect &rect : deviceOpaque) {
-                newOpaque += rect.adjusted(m_expandSize, m_expandSize, -m_expandSize, -m_expandSize);
-            }
-            deviceOpaque = newOpaque;
-
-            // we don't have to blur a region we don't see
-            m_currentBlur -= newOpaque;
-        }
-
-        // if we have to paint a non-opaque part of this window that hasWindowBehind with the
-        // currently blurred region we have to redraw the whole region
-        if ((devicePaint - oldOpaque).intersects(m_currentBlur)) {
-            devicePaint += m_currentBlur;
-        }
-
-        // if this window or a window underneath the blurred area is painted again we have to
-        // blur everything
-        if (m_paintedArea.intersects(blurArea) || devicePaint.intersects(blurArea)) {
-            devicePaint += blurArea;
-            // we have to check again whether we do not damage a blurred area
-            // of a window
-            if (blurArea.intersects(m_currentBlur)) {
-                devicePaint += m_currentBlur;
-            }
-        }
-
-        m_currentBlur += blurArea;
-        if (!blurArea.isEmpty()) {
-            data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
-        }
+    if (!staticBlur && !blurArea.isEmpty()) {
+        data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
     }
 
     // Window opacity animation
     if (m_settings.inactive.windowTranslucency && !isExcludedFromTranslucency(w)) {
         if (auto it = m_windows.find(w); it != m_windows.end()) {
-            it->second.opacityTimeline.advance(presentTime);
+            it->second.opacityTimeline.advance(view);
 
             if (it->second.opacityTimeline.done()) {
                 // Snap to target when animation completes to prevent floating point drift
@@ -799,7 +676,7 @@ void BlurEffect::prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::
                 float t = it->second.opacityTimeline.value();
                 float start = it->second.opacityAnimationStart;
                 float target = it->second.opacityAnimationTarget;
-                it->second.windowOpacity = std::clamp(start + (target - start) * t, 0.0f, 1.0f);
+                it->second.windowOpacity = BlurLogic::interpolateOpacity(start, target, t);
                 effects->addRepaint(w->frameGeometry().toAlignedRect());
             }
 
@@ -809,15 +686,6 @@ void BlurEffect::prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::
         }
     }
 
-    m_paintedArea -= deviceOpaque;
-    m_paintedArea += devicePaint;
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-    data.devicePaint = Region(devicePaint);
-    data.deviceOpaque = Region(deviceOpaque);
-#else
-    data.paint = devicePaint;
-    data.opaque = deviceOpaque;
-#endif
 }
 
 bool BlurEffect::shouldBlur(const EffectWindow *w, int mask, const WindowPaintData &data)
@@ -853,7 +721,7 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
     const auto windowClass = w->window()->resourceClass();
     const auto layer = w->window()->layer();
     if (w->isDesktop()
-        || (!m_settings.forceBlur.blurDocks && w->isDock())
+        || (!m_settings.forceBlur.blurDocks && isTaskbar(w))
         || (!m_settings.forceBlur.blurMenus && isMenu(w))
         || windowClass == "xwaylandvideobridge"
         || ((windowClass == "spectacle" || windowClass == "org.kde.spectacle")
@@ -863,11 +731,10 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
 
     bool matches = m_settings.forceBlur.windowClasses.contains(w->window()->resourceName())
         || m_settings.forceBlur.windowClasses.contains(w->window()->resourceClass());
-    return (matches && m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist)
-        || (!matches && m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Blacklist);
+    return BlurLogic::forcesBlur(isTaskbar(w), m_settings.forceBlur.blurDocks, matches, m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist);
 }
 
-void BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data)
+bool BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data)
 {
     int paintMask = mask;
 
@@ -904,7 +771,7 @@ void BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewpo
     }
 
     // Draw the window over the blurred area
-    effects->drawWindow(renderTarget, viewport, w, paintMask, region, data);
+    return effects->drawWindow(renderTarget, viewport, w, paintMask, region, data);
 }
 
 GLTexture *BlurEffect::ensureStaticBlurTexture(const BlurOutput *output, const RenderTarget &renderTarget)
@@ -925,9 +792,11 @@ GLTexture *BlurEffect::ensureStaticBlurTexture(const BlurOutput *output, const R
         ? createStaticBlurTextureWayland(output, renderTarget, textureFormat)
         : createStaticBlurTextureX11(textureFormat);
     if (!texture) {
+        qCInfo(KWIN_BLUR) << "static blur texture unavailable";
         return nullptr;
     }
 
+    qCInfo(KWIN_BLUR) << "static blur texture created";
     return (m_staticBlurTextures[output] = std::unique_ptr<GLTexture>(texture)).get();
 }
 
@@ -986,18 +855,23 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         blurShape.translate(std::round(data.xTranslation()), std::round(data.yTranslation()));
     }
 
+    const bool isDock = w && isTaskbar(w);
+    const size_t iterationCount = isDock ? m_dockIterationCount : m_iterationCount;
+    const float offset = isDock ? m_dockOffset : m_offset;
+    const QMatrix4x4 &colors = isDock ? m_dockColorMatrix : m_colorMatrix;
+
     const QRect backgroundRect = blurShape.boundingRect();
     const QRect deviceBackgroundRect = snapToPixelGrid(scaledRect(backgroundRect, viewport.scale()));
-    const auto opacity = w && m_settings.general.windowOpacityAffectsBlur
-        ? w->opacity() * data.opacity()
-        : data.opacity();
+    const auto opacity = (w && m_settings.general.windowOpacityAffectsBlur
+                              ? w->opacity() * data.opacity()
+                              : data.opacity())
+        * (isDock ? m_settings.dock.opacity / 100.0 : 1.0);
 
     QList<QRectF> effectiveShape;
     effectiveShape.reserve(blurShape.rectCount());
     if (!isInfiniteBlurRegion(region)) {
-        const QRegion clipRegion = toQRegion(region);
-        for (const QRect &clipRect : clipRegion) {
-            const QRectF deviceClipRect = snapToPixelGridF(scaledRect(clipRect, viewport.scale()))
+        for (const Rect &clipRect : region.rects()) {
+            const QRectF deviceClipRect = QRectF(clipRect.x(), clipRect.y(), clipRect.width(), clipRect.height())
                     .translated(-deviceBackgroundRect.topLeft());
             for (const QRect &shapeRect : blurShape) {
                 const QRectF deviceShapeRect = snapToPixelGridF(scaledRect(shapeRect.translated(-backgroundRect.topLeft()), viewport.scale()));
@@ -1018,7 +892,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     float topCornerRadius = 0;
     float bottomCornerRadius = 0;
     if (w && !(w->isDock() && !isDockFloating(w, blurShape))) {
-        const bool isMaximized = effects->clientArea(MaximizeArea, effects->activeScreen(), effects->currentDesktop()) == w->frameGeometry();
+        const bool isMaximized = effects->clientArea(MaximizeArea, effects->activeScreen()) == w->frameGeometry();
         if (isMenu(w)) {
             topCornerRadius = bottomCornerRadius = m_settings.roundedCorners.menuRadius;
         } else if (w->isDock()) {
@@ -1052,14 +926,14 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     }
 
     if (!staticBlurTexture
-        && (renderInfo.framebuffers.size() != (m_iterationCount + 1)
+        && (renderInfo.framebuffers.size() != (iterationCount + 1)
             || renderInfo.textures[0]->size() != deviceBackgroundRect.size()
             || renderInfo.textures[0]->internalFormat() != textureFormat)) {
         renderInfo.framebuffers.clear();
         renderInfo.textures.clear();
         glClearColor(0, 0, 0, 0);
 
-        for (size_t i = 0; i <= m_iterationCount; ++i) {
+        for (size_t i = 0; i <= iterationCount; ++i) {
             // For very small windows, the width and/or height of the last blur texture may be 0. Creation of
             // and/or usage of invalid textures to create framebuffers appears to cause performance issues.
             // https://github.com/taj-ny/kwin-effects-forceblur/issues/160
@@ -1095,7 +969,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
 
     // Fetch the pixels behind the shape that is going to be blurred.
     if (!staticBlurTexture) {
-        const QRegion dirtyRegion = toQRegion(region) & backgroundRect;
+        const QRegion dirtyRegion = toQRegion(viewport.mapFromDeviceCoordinatesContained(region)) & backgroundRect;
         for (const QRect &dirtyRect : dirtyRegion) {
             const auto destination = snapToPixelGrid(scaledRect(dirtyRect, viewport.scale())).translated(-deviceBackgroundRect.topLeft());
             renderInfo.framebuffers[0]->blitFromRenderTarget(renderTarget, viewport, dirtyRect, destination);
@@ -1245,8 +1119,8 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
             projectionMatrix.ortho(QRectF(0.0, 0.0, deviceBackgroundRect.width(), deviceBackgroundRect.height()));
 
             m_downsamplePass.shader->setUniform(m_downsamplePass.mvpMatrixLocation, projectionMatrix);
-            m_downsamplePass.shader->setUniform(m_downsamplePass.offsetLocation, float(m_offset));
-            m_downsamplePass.shader->setUniform(m_downsamplePass.colorMatrixLocation, m_colorMatrix);
+            m_downsamplePass.shader->setUniform(m_downsamplePass.offsetLocation, offset);
+            m_downsamplePass.shader->setUniform(m_downsamplePass.colorMatrixLocation, colors);
             m_downsamplePass.shader->setUniform(m_downsamplePass.transformColorsLocation, true);
 
             for (size_t i = 1; i < renderInfo.framebuffers.size(); ++i) {
@@ -1280,10 +1154,11 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         m_upsamplePass.shader->setUniform(m_upsamplePass.bottomCornerRadiusLocation, static_cast<float>(0));
         m_upsamplePass.shader->setUniform(m_upsamplePass.mvpMatrixLocation, projectionMatrix);
         m_upsamplePass.shader->setUniform(m_upsamplePass.noiseLocation, false);
-        m_upsamplePass.shader->setUniform(m_upsamplePass.offsetLocation, float(m_offset));
+        m_upsamplePass.shader->setUniform(m_upsamplePass.offsetLocation, offset);
 
         // apply refraction ONLY on the last pass, otherwise this ends in weird stacking
         m_upsamplePass.shader->setUniform(m_upsamplePass.refractionStrengthLocation, static_cast<float>(0));
+        m_upsamplePass.shader->setUniform(m_upsamplePass.backgroundColorLocation, QVector4D(0, 0, 0, 0));
 
         for (size_t i = renderInfo.framebuffers.size() - 1; i > 1; --i) {
             GLFramebuffer::popFramebuffer();
@@ -1322,6 +1197,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         m_upsamplePass.shader->setUniform(m_upsamplePass.antialiasingLocation, m_settings.roundedCorners.antialiasing);
         m_upsamplePass.shader->setUniform(m_upsamplePass.blurSizeLocation, QVector2D(deviceBackgroundRect.width(), deviceBackgroundRect.height()));
         m_upsamplePass.shader->setUniform(m_upsamplePass.opacityLocation, static_cast<float>(opacity));
+        m_upsamplePass.shader->setUniform(m_upsamplePass.backgroundColorLocation, isDock ? m_settings.dock.backgroundColor : QVector4D(0, 0, 0, 0));
 
         projectionMatrix = viewport.projectionMatrix();
         projectionMatrix.translate(deviceBackgroundRect.x(), deviceBackgroundRect.y());
@@ -1350,6 +1226,8 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     }
 
     vbo->unbindArrays();
+
+    qCInfo(KWIN_BLUR) << "blurred" << (w ? w->caption() : QString());
 }
 
 void BlurEffect::blur(GLTexture *texture)
@@ -1359,11 +1237,7 @@ void BlurEffect::blur(GLTexture *texture)
 
     BlurRenderData renderData;
     const RenderTarget renderTarget(blurredFramebuffer.get());
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
     const RenderViewport renderViewport(textureRect, 1.0, renderTarget, QPoint());
-#else
-    const RenderViewport renderViewport(textureRect, 1.0, renderTarget);
-#endif
     WindowPaintData data;
 
     GLFramebuffer::pushFramebuffer(blurredFramebuffer.get());
@@ -1387,20 +1261,12 @@ GLTexture *BlurEffect::wallpaper(EffectWindow *desktop, const qreal &scale, cons
     }
 
     const RenderTarget renderTarget(desktopFramebuffer.get());
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
     const RenderViewport renderViewport(desktop->frameGeometry(), scale, renderTarget, QPoint());
-#else
-    const RenderViewport renderViewport(desktop->frameGeometry(), scale, renderTarget);
-#endif
     WindowPaintData data;
 
     GLFramebuffer::pushFramebuffer(desktopFramebuffer.get());
 
-#if KWIN_EFFECT_API_VERSION_MINOR >= 237
-    effects->drawWindow(renderTarget, renderViewport, desktop, PAINT_WINDOW_TRANSFORMED | PAINT_WINDOW_TRANSLUCENT, Region::infinite(), data);
-#else
-    effects->drawWindow(renderTarget, renderViewport, desktop, PAINT_WINDOW_TRANSFORMED | PAINT_WINDOW_TRANSLUCENT, infiniteRegion(), data);
-#endif
+    static_cast<void>(effects->drawWindow(renderTarget, renderViewport, desktop, PAINT_WINDOW_TRANSFORMED | PAINT_WINDOW_TRANSLUCENT, Region::infinite(), data));
     GLFramebuffer::popFramebuffer();
     return texture.release();
 }
@@ -1514,34 +1380,7 @@ GLTexture *BlurEffect::createStaticBlurTextureX11(const GLenum &textureFormat)
 
 QMatrix4x4 BlurEffect::colorMatrix(const float &brightness, const float &saturation, const float &contrast) const
 {
-    QMatrix4x4 saturationMatrix;
-    if (saturation != 1.0) {
-        const qreal r = (1.0 - saturation) * .2126;
-        const qreal g = (1.0 - saturation) * .7152;
-        const qreal b = (1.0 - saturation) * .0722;
-
-        saturationMatrix = QMatrix4x4(r + saturation, r, r, 0.0,
-                                      g, g + saturation, g, 0.0,
-                                      b, b, b + saturation, 0.0,
-                                      0, 0, 0, 1.0);
-    }
-
-    QMatrix4x4 brightnessMatrix;
-    if (brightness != 1.0) {
-        brightnessMatrix.scale(brightness, brightness, brightness);
-    }
-
-    QMatrix4x4 contrastMatrix;
-    if (contrast != 1.0) {
-        const float transl = (1.0 - contrast) / 2.0;
-
-        contrastMatrix = QMatrix4x4(contrast, 0, 0, 0.0,
-                                    0, contrast, 0, 0.0,
-                                    0, 0, contrast, 0.0,
-                                    transl, transl, transl, 1.0);
-    }
-
-    return contrastMatrix * saturationMatrix * brightnessMatrix;
+    return BlurLogic::colorMatrix(brightness, saturation, contrast);
 }
 
 bool BlurEffect::isActive() const
