@@ -82,6 +82,7 @@ BlurEffect::BlurEffect()
 {
     BlurConfig::instance(effects->config());
     ensureResources();
+    initBlurStrengthValues();
 
     m_downsamplePass.shader = ShaderManager::instance()->generateShaderFromFile(ShaderTrait::MapTexture,
                                                                                 QStringLiteral(":/effects/forceblur/shaders/vertex.vert"),
@@ -140,7 +141,6 @@ BlurEffect::BlurEffect()
         m_texture.opacityLocation = m_texture.shader->uniformLocation("opacity");
     }
 
-    initBlurStrengthValues();
     reconfigure(ReconfigureAll);
 
     m_activeWindow = effects->activeWindow();
@@ -192,9 +192,11 @@ void BlurEffect::reconfigure(ReconfigureFlags flags)
 {
     m_settings.read();
 
-    m_iterationCount = blurStrengthValues[m_settings.general.blurStrength].iteration;
-    m_offset = blurStrengthValues[m_settings.general.blurStrength].offset;
+    const int strengthIndex = std::clamp(m_settings.general.blurStrength, 0, int(blurStrengthValues.size()) - 1);
+    m_iterationCount = blurStrengthValues[strengthIndex].iteration;
+    m_offset = blurStrengthValues[strengthIndex].offset;
     m_expandSize = blurOffsets[m_iterationCount - 1].expandSize;
+    effects->makeOpenGLContextCurrent();
     m_staticBlurTextures.clear();
     m_colorMatrix = colorMatrix(m_settings.general.brightness, m_settings.general.saturation, m_settings.general.contrast);
     for (auto &[window, data] : m_windows) {
@@ -341,6 +343,7 @@ void BlurEffect::slotWindowAdded(EffectWindow *w)
     if (w->isDesktop()) {
         connect(w->window(), &Window::damaged, this, [this, w]() {
             if (m_settings.staticBlur.enable && m_settings.staticBlur.imageSource == StaticBlurImageSource::DesktopWallpaper) {
+                effects->makeOpenGLContextCurrent();
                 m_staticBlurTextures.erase(effects->waylandDisplay() ? w->window()->output() : nullptr);
             }
         });

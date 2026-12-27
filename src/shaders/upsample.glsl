@@ -1,3 +1,5 @@
+#version 140
+
 #include "roundedcorners.glsl"
 
 uniform sampler2D texUnit;
@@ -14,7 +16,8 @@ uniform float refractionNormalPow;
 uniform float refractionRGBFringing;
 uniform int refractionTextureRepeatMode;
 
-varying vec2 uv;
+in vec2 uv;
+out vec4 fragColor;
 
 vec2 applyTextureRepeatMode(vec2 coord)
 {
@@ -96,25 +99,25 @@ void main(void)
 
         for (int i = 0; i < 8; ++i) {
             vec2 off = offsets[i] * offset;
-            sum.r += texture2D(texUnit, coordR + off).r * weights[i];
-            sum.g += texture2D(texUnit, coordG + off).g * weights[i];
-            sum.b += texture2D(texUnit, coordB + off).b * weights[i];
-            sum.a += texture2D(texUnit, coordG + off).a * weights[i];
+            sum.r += texture(texUnit, coordR + off).r * weights[i];
+            sum.g += texture(texUnit, coordG + off).g * weights[i];
+            sum.b += texture(texUnit, coordB + off).b * weights[i];
+            sum.a += texture(texUnit, coordG + off).a * weights[i];
         }
 
         sum /= weightSum;
     } else {
         for (int i = 0; i < 8; ++i) {
             vec2 off = offsets[i] * offset;
-            sum += texture2D(texUnit, uv + off) * weights[i];
+            sum += texture(texUnit, uv + off)  * weights[i];
         }
 
         sum /= weightSum;
     }
 
     if (noise) {
-        sum += vec4(texture2D(noiseTexture, gl_FragCoord.xy / noiseTextureSize).rrr, 0.0);
+        sum += vec4(texture(noiseTexture, gl_FragCoord.xy / noiseTextureSize).rrr, 0.0);
     }
 
-    gl_FragColor = roundedRectangle(uv * blurSize, sum.rgb);
+    fragColor = roundedRectangle(uv * blurSize, sum.rgb);
 }
