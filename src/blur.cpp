@@ -272,6 +272,12 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
 
     bool hasBlurRegion = content.has_value() || frame.has_value();
     qCInfo(KWIN_BLUR) << "updateBlurRegion" << w->caption() << "content" << content.has_value() << "frame" << frame.has_value();
+    if (w->isDock()) {
+        qCWarning(KWIN_BLUR) << "DIAG dock" << w->windowClass() << "frame" << w->frameGeometry() << "contents" << w->contentsRect()
+                             << "surfaceBlur" << (surf ? QRegion(surf->blurRegion().rounded()) : QRegion())
+                             << "content" << (content ? content->boundingRect() : QRect()) << (content ? content->rectCount() : -1)
+                             << "frame" << (frame ? frame->boundingRect() : QRect());
+    }
     bool needsTranslucencyTracking = m_settings.inactive.windowTranslucency
         && !isExcludedFromTranslucency(w);
 

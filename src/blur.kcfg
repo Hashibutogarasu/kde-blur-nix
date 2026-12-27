@@ -65,7 +65,12 @@ class3</default>
             <default>1.0</default>
         </entry>
         <entry name="DockBackgroundColor" type="Color">
-            <default>0,0,0,0</default>
+            <default>0,0,0</default>
+        </entry>
+        <entry name="DockBackgroundColorStrength" type="Double">
+            <default>0.0</default>
+            <min>0.0</min>
+            <max>1.0</max>
         </entry>
         <entry name="BlurPlasmaWidgets" type="Bool">
             <default>false</default>

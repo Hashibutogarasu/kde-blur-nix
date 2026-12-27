@@ -543,9 +543,29 @@
           </widget>
          </item>
          <item>
-          <widget class="KColorButton" name="kcfg_DockBackgroundColor">
-           <property name="alphaChannelEnabled">
-            <bool>true</bool>
+          <widget class="KColorButton" name="kcfg_DockBackgroundColor"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <layout class="QHBoxLayout">
+         <item>
+          <widget class="QLabel">
+           <property name="text">
+            <string>Background color strength (0 disables)</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QDoubleSpinBox" name="kcfg_DockBackgroundColorStrength">
+           <property name="minimum">
+            <double>0.0</double>
+           </property>
+           <property name="maximum">
+            <double>1.0</double>
+           </property>
+           <property name="singleStep">
+            <double>0.05</double>
            </property>
           </widget>
          </item>

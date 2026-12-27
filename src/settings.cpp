@@ -22,7 +22,7 @@ void BlurSettings::read()
     dock.saturation = BlurConfig::dockSaturation();
     dock.contrast = BlurConfig::dockContrast();
     const QColor dockColor = BlurConfig::dockBackgroundColor();
-    dock.backgroundColor = QVector4D(dockColor.redF(), dockColor.greenF(), dockColor.blueF(), dockColor.alphaF());
+    dock.backgroundColor = QVector4D(dockColor.redF(), dockColor.greenF(), dockColor.blueF(), static_cast<float>(BlurConfig::dockBackgroundColorStrength()));
 
     inactive.enable = BlurConfig::inactiveBlur();
     inactive.blurStrengthMultiplier = BlurConfig::inactiveBlurStrengthMultiplier();
