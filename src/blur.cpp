@@ -173,6 +173,7 @@ BlurEffect::BlurEffect()
     }
 
     m_valid = true;
+    qCInfo(KWIN_BLUR) << "initialized";
 }
 
 BlurEffect::~BlurEffect()
@@ -265,6 +266,7 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
     }
 
     bool hasBlurRegion = content.has_value() || frame.has_value();
+    qCInfo(KWIN_BLUR) << "updateBlurRegion" << w->caption() << "content" << content.has_value() << "frame" << frame.has_value();
     bool needsTranslucencyTracking = m_settings.inactive.windowTranslucency
         && !isExcludedFromTranslucency(w);
 
@@ -312,6 +314,8 @@ bool BlurEffect::hasStaticBlur(EffectWindow *w)
 
 void BlurEffect::slotWindowAdded(EffectWindow *w)
 {
+    qCInfo(KWIN_BLUR) << "windowAdded" << w->caption();
+
     SurfaceInterface *surf = w->surface();
 
     if (surf) {
@@ -1198,6 +1202,8 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     }
 
     vbo->unbindArrays();
+
+    qCInfo(KWIN_BLUR) << "blurred" << (w ? w->caption() : QString());
 }
 
 void BlurEffect::blur(GLTexture *texture)

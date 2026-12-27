@@ -5,6 +5,7 @@
 , kwin
 , wrapQtAppsHook
 , qttools
+, qtwayland
 }:
 
 stdenv.mkDerivation rec {
@@ -26,6 +27,7 @@ stdenv.mkDerivation rec {
   buildInputs = [
     kwin
     qttools
+    qtwayland
   ];
 
   meta = with lib; {
