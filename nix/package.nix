@@ -13,6 +13,10 @@ stdenv.mkDerivation rec {
 
   src = ./..;
 
+  cmakeFlags = [ "-DBUILD_TESTING=ON" ];
+
+  doCheck = true;
+
   nativeBuildInputs = [
     cmake
     extra-cmake-modules
