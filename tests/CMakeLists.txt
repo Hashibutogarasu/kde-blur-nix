@@ -26,8 +26,8 @@ if(BETTERBLUR_INTEGRATION_TESTS AND TARGET forceblur)
         CONFIG_FILE="$<TARGET_FILE:kwin_better_blur_config>"
         CLIENT_FILE="$<TARGET_FILE:blur_client>"
     )
-    target_link_libraries(integration_test PRIVATE Qt6::Core Qt6::Gui Qt6::DBus Qt6::Test)
+    target_link_libraries(integration_test PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
     add_dependencies(integration_test blur_client)
     add_test(NAME integration_test COMMAND ${BETTERBLUR_DBUS_RUN_SESSION} --config-file=${CMAKE_CURRENT_SOURCE_DIR}/session.conf -- $<TARGET_FILE:integration_test>)
-    set_tests_properties(integration_test PROPERTIES TIMEOUT 300)
+    set_tests_properties(integration_test PROPERTIES TIMEOUT 30)
 endif()

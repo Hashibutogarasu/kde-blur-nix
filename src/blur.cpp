@@ -173,7 +173,7 @@ BlurEffect::BlurEffect()
     }
 
     m_valid = true;
-    qCInfo(KWIN_BLUR) << "initialized";
+    qCInfo(KWIN_BLUR) << "ready to blur";
 }
 
 BlurEffect::~BlurEffect()
@@ -719,8 +719,7 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
 
     bool matches = m_settings.forceBlur.windowClasses.contains(w->window()->resourceName())
         || m_settings.forceBlur.windowClasses.contains(w->window()->resourceClass());
-    return (matches && m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist)
-        || (!matches && m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Blacklist);
+    return BlurLogic::forcesBlur(w->isDock(), m_settings.forceBlur.blurDocks, matches, m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist);
 }
 
 bool BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data)
@@ -781,9 +780,11 @@ GLTexture *BlurEffect::ensureStaticBlurTexture(const BlurOutput *output, const R
         ? createStaticBlurTextureWayland(output, renderTarget, textureFormat)
         : createStaticBlurTextureX11(textureFormat);
     if (!texture) {
+        qCInfo(KWIN_BLUR) << "static blur texture unavailable";
         return nullptr;
     }
 
+    qCInfo(KWIN_BLUR) << "static blur texture created";
     return (m_staticBlurTextures[output] = std::unique_ptr<GLTexture>(texture)).get();
 }
 
@@ -856,9 +857,8 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     QList<QRectF> effectiveShape;
     effectiveShape.reserve(blurShape.rectCount());
     if (!isInfiniteBlurRegion(region)) {
-        const QRegion clipRegion = toQRegion(region);
-        for (const QRect &clipRect : clipRegion) {
-            const QRectF deviceClipRect = snapToPixelGridF(scaledRect(clipRect, viewport.scale()))
+        for (const Rect &clipRect : region.rects()) {
+            const QRectF deviceClipRect = QRectF(clipRect.x(), clipRect.y(), clipRect.width(), clipRect.height())
                     .translated(-deviceBackgroundRect.topLeft());
             for (const QRect &shapeRect : blurShape) {
                 const QRectF deviceShapeRect = snapToPixelGridF(scaledRect(shapeRect.translated(-backgroundRect.topLeft()), viewport.scale()));
@@ -956,7 +956,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
 
     // Fetch the pixels behind the shape that is going to be blurred.
     if (!staticBlurTexture) {
-        const QRegion dirtyRegion = toQRegion(region) & backgroundRect;
+        const QRegion dirtyRegion = toQRegion(viewport.mapFromDeviceCoordinatesContained(region)) & backgroundRect;
         for (const QRect &dirtyRect : dirtyRegion) {
             const auto destination = snapToPixelGrid(scaledRect(dirtyRect, viewport.scale())).translated(-deviceBackgroundRect.topLeft());
             renderInfo.framebuffers[0]->blitFromRenderTarget(renderTarget, viewport, dirtyRect, destination);

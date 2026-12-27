@@ -16,6 +16,8 @@ private Q_SLOTS:
     void blurStrengthOffsetsStayWithinBounds();
     void blurStrengthMaxUsesLargestIteration();
 
+    void dockIgnoresClassMatching();
+    void windowsFollowClassMatching();
     void strengthIndexStaysWithinBounds();
     void dockDefaultIsWeakerThanWindowDefault();
 
@@ -75,6 +77,21 @@ void BlurLogicTest::blurStrengthMaxUsesLargestIteration()
     const auto values = blurStrengthValues(offsets);
     QCOMPARE(values.last().offset, offsets.last().maxOffset);
     QCOMPARE(offsets[values.last().iteration - 1].expandSize, 150);
+}
+
+void BlurLogicTest::dockIgnoresClassMatching()
+{
+    QVERIFY(forcesBlur(true, true, false, true));
+    QVERIFY(forcesBlur(true, true, true, false));
+    QVERIFY(!forcesBlur(true, false, true, true));
+}
+
+void BlurLogicTest::windowsFollowClassMatching()
+{
+    QVERIFY(forcesBlur(false, false, true, true));
+    QVERIFY(!forcesBlur(false, false, false, true));
+    QVERIFY(forcesBlur(false, false, false, false));
+    QVERIFY(!forcesBlur(false, false, true, false));
 }
 
 void BlurLogicTest::strengthIndexStaysWithinBounds()

@@ -49,6 +49,14 @@ int strengthIndex(int strength, int count)
     return std::clamp(strength, 0, count - 1);
 }
 
+bool forcesBlur(bool isDock, bool blurDocks, bool matchesClass, bool whitelist)
+{
+    if (isDock) {
+        return blurDocks;
+    }
+    return matchesClass == whitelist;
+}
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast)
 {
     QMatrix4x4 saturationMatrix;
