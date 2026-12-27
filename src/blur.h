@@ -16,6 +16,8 @@
 #include "settings.h"
 #include "window.h"
 
+#include <KConfigWatcher>
+
 #include <QList>
 
 #include <unordered_map>
@@ -211,6 +213,7 @@ private:
     int noiseTextureStength = 0;
 
     BlurSettings m_settings;
+    KConfigWatcher::Ptr m_configWatcher;
 
     QList<BlurLogic::OffsetStruct> blurOffsets;
     QList<BlurLogic::BlurValuesStruct> blurStrengthValues;

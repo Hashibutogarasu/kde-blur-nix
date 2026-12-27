@@ -1,5 +1,6 @@
 #pragma once
 
+#include "blurlogic.h"
 #include "window.h"
 
 #include <QRect>
@@ -13,6 +14,11 @@ namespace KWin
 inline bool isMenu(const EffectWindow *w)
 {
     return w->isMenu() || w->isDropdownMenu() || w->isPopupMenu() || w->isPopupWindow();
+}
+
+inline bool isTaskbar(const EffectWindow *w)
+{
+    return w->isDock() && BlurLogic::isPanelSized(w->width(), w->height());
 }
 
 inline bool isDockFloating(const EffectWindow *dock, const QRegion blurRegion)

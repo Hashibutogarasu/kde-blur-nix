@@ -146,6 +146,13 @@ BlurEffect::BlurEffect()
 
     m_activeWindow = effects->activeWindow();
 
+    m_configWatcher = KConfigWatcher::create(effects->config());
+    connect(m_configWatcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == QLatin1String("Effect-blurplus")) {
+            reconfigure(ReconfigureAll);
+        }
+    });
+
     if (effects->xcbConnection()) {
         net_wm_blur_region = effects->announceSupportProperty(s_blurAtomName, this);
     }
@@ -257,7 +264,7 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
     }
 
     // Don't override blur region for menus that already have one. The window geometry could include shadows.
-    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged)) && !(w->isDock() && content.has_value())) {
+    if (shouldForceBlur(w) && !((isMenu(w) || w->isTooltip()) && (content.has_value() || geometryChanged)) && !(isTaskbar(w) && content.has_value())) {
         // On X11, EffectWindow::contentsRect() includes GTK's client-side shadows, while on Wayland, it doesn't.
         // The content region is translated by EffectWindow::contentsRect() in BlurEffect::blurRegion, causing the
         // blur region to be off on X11. The frame region is not translated, so it is used instead.
@@ -272,12 +279,6 @@ void BlurEffect::updateBlurRegion(EffectWindow *w, bool geometryChanged)
 
     bool hasBlurRegion = content.has_value() || frame.has_value();
     qCInfo(KWIN_BLUR) << "updateBlurRegion" << w->caption() << "content" << content.has_value() << "frame" << frame.has_value();
-    if (w->isDock()) {
-        qCWarning(KWIN_BLUR) << "DIAG dock" << w->windowClass() << "frame" << w->frameGeometry() << "contents" << w->contentsRect()
-                             << "surfaceBlur" << (surf ? QRegion(surf->blurRegion().rounded()) : QRegion())
-                             << "content" << (content ? content->boundingRect() : QRect()) << (content ? content->rectCount() : -1)
-                             << "frame" << (frame ? frame->boundingRect() : QRect());
-    }
     bool needsTranslucencyTracking = m_settings.inactive.windowTranslucency
         && !isExcludedFromTranslucency(w);
 
@@ -654,6 +655,10 @@ void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePain
 
     effects->prePaintWindow(view, w, data);
 
+    if (isTaskbar(w) && m_settings.dock.opacity < 100) {
+        data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
+    }
+
     if (!staticBlur && !blurArea.isEmpty()) {
         data.mask |= Effect::PAINT_WINDOW_TRANSLUCENT;
     }
@@ -716,7 +721,7 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
     const auto windowClass = w->window()->resourceClass();
     const auto layer = w->window()->layer();
     if (w->isDesktop()
-        || (!m_settings.forceBlur.blurDocks && w->isDock())
+        || (!m_settings.forceBlur.blurDocks && isTaskbar(w))
         || (!m_settings.forceBlur.blurMenus && isMenu(w))
         || windowClass == "xwaylandvideobridge"
         || ((windowClass == "spectacle" || windowClass == "org.kde.spectacle")
@@ -726,12 +731,17 @@ bool BlurEffect::shouldForceBlur(const EffectWindow *w) const
 
     bool matches = m_settings.forceBlur.windowClasses.contains(w->window()->resourceName())
         || m_settings.forceBlur.windowClasses.contains(w->window()->resourceClass());
-    return BlurLogic::forcesBlur(w->isDock(), m_settings.forceBlur.blurDocks, matches, m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist);
+    return BlurLogic::forcesBlur(isTaskbar(w), m_settings.forceBlur.blurDocks, matches, m_settings.forceBlur.windowClassMatchingMode == WindowClassMatchingMode::Whitelist);
 }
 
 bool BlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const BlurRegion &region, WindowPaintData &data)
 {
     int paintMask = mask;
+
+    if (isTaskbar(w) && m_settings.dock.opacity < 100) {
+        data.setOpacity(data.opacity() * m_settings.dock.opacity / 100.0);
+        paintMask |= PAINT_WINDOW_TRANSLUCENT;
+    }
 
     auto it = m_windows.find(w);
     if (it != m_windows.end()) {
@@ -850,7 +860,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         blurShape.translate(std::round(data.xTranslation()), std::round(data.yTranslation()));
     }
 
-    const bool isDock = w && w->isDock();
+    const bool isDock = w && isTaskbar(w);
     const size_t iterationCount = isDock ? m_dockIterationCount : m_iterationCount;
     const float offset = isDock ? m_dockOffset : m_offset;
     const QMatrix4x4 &colors = isDock ? m_dockColorMatrix : m_colorMatrix;

@@ -64,6 +64,11 @@ class3</default>
         <entry name="DockContrast" type="Double">
             <default>1.0</default>
         </entry>
+        <entry name="DockOpacity" type="Int">
+            <default>100</default>
+            <min>0</min>
+            <max>100</max>
+        </entry>
         <entry name="DockBackgroundColor" type="Color">
             <default>0,0,0</default>
         </entry>

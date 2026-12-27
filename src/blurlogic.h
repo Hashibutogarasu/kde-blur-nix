@@ -33,6 +33,8 @@ int strengthIndex(int strength, int count);
 
 bool forcesBlur(bool isDock, bool blurDocks, bool matchesClass, bool whitelist);
 
+bool isPanelSized(int width, int height);
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast);
 
 float interpolateOpacity(float start, float target, float progress);

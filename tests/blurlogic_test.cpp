@@ -18,6 +18,7 @@ private Q_SLOTS:
 
     void dockIgnoresClassMatching();
     void windowsFollowClassMatching();
+    void onlyThinDocksAreTaskbars();
     void strengthIndexStaysWithinBounds();
     void dockDefaultIsWeakerThanWindowDefault();
 
@@ -92,6 +93,13 @@ void BlurLogicTest::windowsFollowClassMatching()
     QVERIFY(!forcesBlur(false, false, false, true));
     QVERIFY(forcesBlur(false, false, false, false));
     QVERIFY(!forcesBlur(false, false, true, false));
+}
+
+void BlurLogicTest::onlyThinDocksAreTaskbars()
+{
+    QVERIFY(isPanelSized(1920, 48));
+    QVERIFY(isPanelSized(56, 1080));
+    QVERIFY(!isPanelSized(700, 800));
 }
 
 void BlurLogicTest::strengthIndexStaysWithinBounds()

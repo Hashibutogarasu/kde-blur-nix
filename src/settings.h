@@ -37,6 +37,7 @@ struct DockSettings
     float brightness;
     float saturation;
     float contrast;
+    int opacity;
     QVector4D backgroundColor;
 };
 

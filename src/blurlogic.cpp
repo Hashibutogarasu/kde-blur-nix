@@ -57,6 +57,11 @@ bool forcesBlur(bool isDock, bool blurDocks, bool matchesClass, bool whitelist)
     return matchesClass == whitelist;
 }
 
+bool isPanelSized(int width, int height)
+{
+    return std::min(width, height) <= 160;
+}
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast)
 {
     QMatrix4x4 saturationMatrix;
