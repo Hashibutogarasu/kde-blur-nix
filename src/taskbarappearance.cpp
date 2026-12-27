@@ -9,12 +9,20 @@ QString plasmaStyleName(int appearance)
 {
     switch (appearance) {
     case Dark:
-        return QStringLiteral("breeze-dark");
+        return QStringLiteral("kde-blur-dark");
     case Light:
-        return QStringLiteral("breeze-light");
+        return QStringLiteral("kde-blur-light");
+    case SystemColors:
+        return QStringLiteral("kde-blur");
     default:
         return QString();
     }
+}
+
+static bool isWrittenByThisEffect(const QString &style)
+{
+    return style == plasmaStyleName(Dark) || style == plasmaStyleName(Light) || style == plasmaStyleName(SystemColors)
+        || style == QLatin1String("breeze-dark") || style == QLatin1String("breeze-light");
 }
 
 void apply(const KSharedConfig::Ptr &plasmarc, int appearance)
@@ -23,11 +31,8 @@ void apply(const KSharedConfig::Ptr &plasmarc, int appearance)
     const QString wanted = plasmaStyleName(appearance);
     if (!wanted.isEmpty()) {
         theme.writeEntry("name", wanted, KConfigBase::Notify);
-    } else {
-        const QString current = theme.readEntry("name", QString());
-        if (current == plasmaStyleName(Dark) || current == plasmaStyleName(Light)) {
-            theme.deleteEntry("name", KConfigBase::Notify);
-        }
+    } else if (isWrittenByThisEffect(theme.readEntry("name", QString()))) {
+        theme.deleteEntry("name", KConfigBase::Notify);
     }
     plasmarc->sync();
 }

@@ -6,6 +6,7 @@
 , wrapQtAppsHook
 , qttools
 , qtwayland
+, qtsvg
 }:
 
 stdenv.mkDerivation rec {
@@ -28,6 +29,7 @@ stdenv.mkDerivation rec {
     kwin
     qttools
     qtwayland
+    qtsvg
   ];
 
   meta = with lib; {

@@ -97,6 +97,17 @@ find_package(KDecoration3 REQUIRED)
 
 add_subdirectory(src)
 
+foreach(theme kde-blur kde-blur-dark kde-blur-light)
+    set(theme_destination ${KDE_INSTALL_DATADIR}/plasma/desktoptheme/${theme})
+    install(DIRECTORY data/desktoptheme/${theme}/ DESTINATION ${theme_destination})
+    install(DIRECTORY
+        data/desktoptheme/widgets
+        data/desktoptheme/translucent
+        data/desktoptheme/opaque
+        DESTINATION ${theme_destination}
+    )
+endforeach()
+
 if(BUILD_TESTING)
     enable_testing()
     add_subdirectory(tests)

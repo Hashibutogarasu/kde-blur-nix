@@ -436,17 +436,22 @@
           <widget class="QComboBox" name="kcfg_DockAppearance">
            <item>
             <property name="text">
-             <string>Follow the system</string>
+             <string>Plasma default (standard background)</string>
             </property>
            </item>
            <item>
             <property name="text">
-             <string>Dark</string>
+             <string>Dark (transparent background)</string>
             </property>
            </item>
            <item>
             <property name="text">
-             <string>Light</string>
+             <string>Light (transparent background)</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>System colors (transparent background)</string>
             </property>
            </item>
           </widget>

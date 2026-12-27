@@ -27,8 +27,15 @@ add_executable(taskbarappearance_test
     ${CMAKE_SOURCE_DIR}/src/taskbarappearance.cpp
 )
 target_include_directories(taskbarappearance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(taskbarappearance_test PRIVATE THEME_DIR="${CMAKE_SOURCE_DIR}/data/desktoptheme")
 target_link_libraries(taskbarappearance_test PRIVATE Qt6::Core Qt6::Test KF6::ConfigCore)
 add_test(NAME taskbarappearance_test COMMAND taskbarappearance_test)
+
+find_package(Qt6 COMPONENTS Svg REQUIRED)
+add_executable(panelbackground_test panelbackground_test.cpp)
+target_compile_definitions(panelbackground_test PRIVATE THEME_DIR="${CMAKE_SOURCE_DIR}/data/desktoptheme")
+target_link_libraries(panelbackground_test PRIVATE Qt6::Core Qt6::Gui Qt6::Svg Qt6::Test)
+add_test(NAME panelbackground_test COMMAND panelbackground_test)
 
 option(BETTERBLUR_INTEGRATION_TESTS "Build the tests that run the effect inside a virtual KWin. They need a DRM render node." OFF)
 if(BETTERBLUR_INTEGRATION_TESTS)

@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Description": "Default Plasma style with a transparent taskbar background for the KDE Blur effect",
+        "EnabledByDefault": true,
+        "Id": "kde-blur",
+        "License": "GPL-3.0",
+        "Name": "KDE Blur",
+        "Version": "1.5.0"
+    },
+    "X-Plasma-API": "5.0"
+}

@@ -2,6 +2,9 @@
 
 #include <KConfigGroup>
 
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -13,6 +16,7 @@ class TaskbarAppearanceTest : public QObject
 
 private Q_SLOTS:
     void styleNames();
+    void styleNamesMatchTheShippedThemes();
     void darkAndLightWriteThePlasmaStyle();
     void followRemovesOnlyTheStylesItWrote();
 };
@@ -25,9 +29,21 @@ static QString themeName(const QString &path)
 
 void TaskbarAppearanceTest::styleNames()
 {
-    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::FollowSystem), QString());
-    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::Dark), QStringLiteral("breeze-dark"));
-    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::Light), QStringLiteral("breeze-light"));
+    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::PlasmaDefault), QString());
+    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::Dark), QStringLiteral("kde-blur-dark"));
+    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::Light), QStringLiteral("kde-blur-light"));
+    QCOMPARE(TaskbarAppearance::plasmaStyleName(TaskbarAppearance::SystemColors), QStringLiteral("kde-blur"));
+}
+
+void TaskbarAppearanceTest::styleNamesMatchTheShippedThemes()
+{
+    for (const int appearance : {TaskbarAppearance::Dark, TaskbarAppearance::Light, TaskbarAppearance::SystemColors}) {
+        const QString name = TaskbarAppearance::plasmaStyleName(appearance);
+        QFile metadata(QStringLiteral(THEME_DIR "/") + name + QStringLiteral("/metadata.json"));
+        QVERIFY2(metadata.open(QIODevice::ReadOnly), qPrintable(name));
+        const QJsonObject plugin = QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("KPlugin")).toObject();
+        QCOMPARE(plugin.value(QStringLiteral("Id")).toString(), name);
+    }
 }
 
 void TaskbarAppearanceTest::darkAndLightWriteThePlasmaStyle()
@@ -37,10 +53,13 @@ void TaskbarAppearanceTest::darkAndLightWriteThePlasmaStyle()
     const KSharedConfig::Ptr config = KSharedConfig::openConfig(path, KConfig::SimpleConfig);
 
     TaskbarAppearance::apply(config, TaskbarAppearance::Dark);
-    QCOMPARE(themeName(path), QStringLiteral("breeze-dark"));
+    QCOMPARE(themeName(path), QStringLiteral("kde-blur-dark"));
 
     TaskbarAppearance::apply(config, TaskbarAppearance::Light);
-    QCOMPARE(themeName(path), QStringLiteral("breeze-light"));
+    QCOMPARE(themeName(path), QStringLiteral("kde-blur-light"));
+
+    TaskbarAppearance::apply(config, TaskbarAppearance::SystemColors);
+    QCOMPARE(themeName(path), QStringLiteral("kde-blur"));
 }
 
 void TaskbarAppearanceTest::followRemovesOnlyTheStylesItWrote()
@@ -50,12 +69,12 @@ void TaskbarAppearanceTest::followRemovesOnlyTheStylesItWrote()
     const KSharedConfig::Ptr config = KSharedConfig::openConfig(path, KConfig::SimpleConfig);
 
     TaskbarAppearance::apply(config, TaskbarAppearance::Dark);
-    TaskbarAppearance::apply(config, TaskbarAppearance::FollowSystem);
+    TaskbarAppearance::apply(config, TaskbarAppearance::PlasmaDefault);
     QCOMPARE(themeName(path), QString());
 
     KConfigGroup(config, QStringLiteral("Theme")).writeEntry("name", QStringLiteral("other-style"));
     config->sync();
-    TaskbarAppearance::apply(config, TaskbarAppearance::FollowSystem);
+    TaskbarAppearance::apply(config, TaskbarAppearance::PlasmaDefault);
     QCOMPARE(themeName(path), QStringLiteral("other-style"));
 }
 
