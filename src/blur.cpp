@@ -1158,6 +1158,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
 
         // apply refraction ONLY on the last pass, otherwise this ends in weird stacking
         m_upsamplePass.shader->setUniform(m_upsamplePass.refractionStrengthLocation, static_cast<float>(0));
+        m_upsamplePass.shader->setUniform(m_upsamplePass.backgroundColorLocation, QVector4D(0, 0, 0, 0));
 
         for (size_t i = renderInfo.framebuffers.size() - 1; i > 1; --i) {
             GLFramebuffer::popFramebuffer();
