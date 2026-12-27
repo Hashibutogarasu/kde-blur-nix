@@ -22,6 +22,14 @@ target_include_directories(settings_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(settings_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test KF6::ConfigGui)
 add_test(NAME settings_test COMMAND settings_test)
 
+add_executable(taskbarappearance_test
+    taskbarappearance_test.cpp
+    ${CMAKE_SOURCE_DIR}/src/taskbarappearance.cpp
+)
+target_include_directories(taskbarappearance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(taskbarappearance_test PRIVATE Qt6::Core Qt6::Test KF6::ConfigCore)
+add_test(NAME taskbarappearance_test COMMAND taskbarappearance_test)
+
 option(BETTERBLUR_INTEGRATION_TESTS "Build the tests that run the effect inside a virtual KWin. They need a DRM render node." OFF)
 if(BETTERBLUR_INTEGRATION_TESTS)
     find_program(BETTERBLUR_DBUS_RUN_SESSION dbus-run-session REQUIRED)

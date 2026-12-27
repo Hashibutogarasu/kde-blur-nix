@@ -424,6 +424,36 @@
         </widget>
        </item>
        <item>
+        <layout class="QHBoxLayout">
+         <item>
+          <widget class="QLabel">
+           <property name="text">
+            <string>Taskbar appearance</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="kcfg_DockAppearance">
+           <item>
+            <property name="text">
+             <string>Follow the system</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Dark</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>Light</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
         <widget class="QCheckBox" name="kcfg_DockSeparateSettings">
          <property name="text">
           <string>Use separate blur strength and color adjustments instead of the General settings</string>

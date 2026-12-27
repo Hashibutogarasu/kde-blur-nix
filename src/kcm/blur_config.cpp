@@ -10,6 +10,8 @@
 // KConfigSkeleton
 #include "blurconfig.h"
 
+#include "taskbarappearance.h"
+
 #include <KPluginFactory>
 #include "kwineffects_interface.h"
 
@@ -94,6 +96,8 @@ void BlurEffectConfig::setupContextualHelp()
 void BlurEffectConfig::save()
 {
     KCModule::save();
+
+    TaskbarAppearance::apply(KSharedConfig::openConfig(QStringLiteral("plasmarc")), BlurConfig::dockAppearance());
 
     OrgKdeKwinEffectsInterface interface(QStringLiteral("org.kde.KWin"),
                                          QStringLiteral("/Effects"),
