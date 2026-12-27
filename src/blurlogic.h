@@ -29,6 +29,8 @@ struct BlurValuesStruct
 QList<OffsetStruct> blurOffsets();
 QList<BlurValuesStruct> blurStrengthValues(const QList<OffsetStruct> &offsets, int numOfBlurSteps = 15);
 
+int strengthIndex(int strength, int count);
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast);
 
 float interpolateOpacity(float start, float target, float progress);

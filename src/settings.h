@@ -30,6 +30,14 @@ struct GeneralSettings
     int blurOpacity;
 };
 
+struct DockSettings
+{
+    int blurStrength;
+    float brightness;
+    float saturation;
+    float contrast;
+};
+
 struct InactiveSettings
 {
     bool enable;
@@ -88,6 +96,7 @@ class BlurSettings
 {
 public:
     GeneralSettings general{};
+    DockSettings dock{};
     InactiveSettings inactive{};
     ForceBlurSettings forceBlur{};
     RoundedCornersSettings roundedCorners{};

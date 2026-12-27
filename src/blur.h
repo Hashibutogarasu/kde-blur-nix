@@ -201,6 +201,8 @@ private:
 
     size_t m_iterationCount; // number of times the texture will be downsized to half size
     int m_offset;
+    size_t m_dockIterationCount;
+    int m_dockOffset;
     int m_expandSize;
 
     std::unique_ptr<GLTexture> noiseTexture;
@@ -218,6 +220,7 @@ private:
     QList<const EffectWindow*> m_blurWhenTransformed;
 
     QMatrix4x4 m_colorMatrix;
+    QMatrix4x4 m_dockColorMatrix;
 
     QMap<EffectWindow *, QMetaObject::Connection> windowBlurChangedConnections;
     QMap<EffectWindow *, QMetaObject::Connection> windowFrameGeometryChangedConnections;

@@ -16,6 +16,9 @@ private Q_SLOTS:
     void blurStrengthOffsetsStayWithinBounds();
     void blurStrengthMaxUsesLargestIteration();
 
+    void strengthIndexStaysWithinBounds();
+    void dockDefaultIsWeakerThanWindowDefault();
+
     void colorMatrixIsIdentityByDefault();
     void colorMatrixBrightnessScalesRgb();
     void colorMatrixZeroSaturationProducesLuma();
@@ -72,6 +75,21 @@ void BlurLogicTest::blurStrengthMaxUsesLargestIteration()
     const auto values = blurStrengthValues(offsets);
     QCOMPARE(values.last().offset, offsets.last().maxOffset);
     QCOMPARE(offsets[values.last().iteration - 1].expandSize, 150);
+}
+
+void BlurLogicTest::strengthIndexStaysWithinBounds()
+{
+    QCOMPARE(strengthIndex(-1, 15), 0);
+    QCOMPARE(strengthIndex(7, 15), 7);
+    QCOMPARE(strengthIndex(40, 15), 14);
+}
+
+void BlurLogicTest::dockDefaultIsWeakerThanWindowDefault()
+{
+    const auto values = blurStrengthValues(blurOffsets());
+    const auto &window = values[strengthIndex(15 - 1, values.size())];
+    const auto &dock = values[strengthIndex(5 - 1, values.size())];
+    QVERIFY(dock.iteration < window.iteration);
 }
 
 void BlurLogicTest::colorMatrixIsIdentityByDefault()

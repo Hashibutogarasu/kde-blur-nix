@@ -52,6 +52,18 @@ class3</default>
         <entry name="BlurDocks" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="DockBlurStrength" type="Int">
+            <default>5</default>
+        </entry>
+        <entry name="DockBrightness" type="Double">
+            <default>1.0</default>
+        </entry>
+        <entry name="DockSaturation" type="Double">
+            <default>1.0</default>
+        </entry>
+        <entry name="DockContrast" type="Double">
+            <default>1.0</default>
+        </entry>
         <entry name="BlurPlasmaWidgets" type="Bool">
             <default>false</default>
         </entry>

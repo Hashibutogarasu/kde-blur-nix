@@ -193,13 +193,17 @@ void BlurEffect::reconfigure(ReconfigureFlags flags)
 {
     m_settings.read();
 
-    const int strengthIndex = std::clamp(m_settings.general.blurStrength, 0, int(blurStrengthValues.size()) - 1);
-    m_iterationCount = blurStrengthValues[strengthIndex].iteration;
-    m_offset = blurStrengthValues[strengthIndex].offset;
-    m_expandSize = blurOffsets[m_iterationCount - 1].expandSize;
+    const auto &general = blurStrengthValues[BlurLogic::strengthIndex(m_settings.general.blurStrength, blurStrengthValues.size())];
+    m_iterationCount = general.iteration;
+    m_offset = general.offset;
+    const auto &dock = blurStrengthValues[BlurLogic::strengthIndex(m_settings.dock.blurStrength, blurStrengthValues.size())];
+    m_dockIterationCount = dock.iteration;
+    m_dockOffset = dock.offset;
+    m_expandSize = std::max(blurOffsets[m_iterationCount - 1].expandSize, blurOffsets[m_dockIterationCount - 1].expandSize);
     effects->makeOpenGLContextCurrent();
     m_staticBlurTextures.clear();
     m_colorMatrix = colorMatrix(m_settings.general.brightness, m_settings.general.saturation, m_settings.general.contrast);
+    m_dockColorMatrix = colorMatrix(m_settings.dock.brightness, m_settings.dock.saturation, m_settings.dock.contrast);
     for (auto &[window, data] : m_windows) {
         if (data.blurItem) {
             data.blurItem->setPixelsToExpandRepaintsBelowOpaqueRegions(m_expandSize);
@@ -838,6 +842,11 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         blurShape.translate(std::round(data.xTranslation()), std::round(data.yTranslation()));
     }
 
+    const bool isDock = w && w->isDock();
+    const size_t iterationCount = isDock ? m_dockIterationCount : m_iterationCount;
+    const float offset = isDock ? m_dockOffset : m_offset;
+    const QMatrix4x4 &colors = isDock ? m_dockColorMatrix : m_colorMatrix;
+
     const QRect backgroundRect = blurShape.boundingRect();
     const QRect deviceBackgroundRect = snapToPixelGrid(scaledRect(backgroundRect, viewport.scale()));
     const auto opacity = w && m_settings.general.windowOpacityAffectsBlur
@@ -904,14 +913,14 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
     }
 
     if (!staticBlurTexture
-        && (renderInfo.framebuffers.size() != (m_iterationCount + 1)
+        && (renderInfo.framebuffers.size() != (iterationCount + 1)
             || renderInfo.textures[0]->size() != deviceBackgroundRect.size()
             || renderInfo.textures[0]->internalFormat() != textureFormat)) {
         renderInfo.framebuffers.clear();
         renderInfo.textures.clear();
         glClearColor(0, 0, 0, 0);
 
-        for (size_t i = 0; i <= m_iterationCount; ++i) {
+        for (size_t i = 0; i <= iterationCount; ++i) {
             // For very small windows, the width and/or height of the last blur texture may be 0. Creation of
             // and/or usage of invalid textures to create framebuffers appears to cause performance issues.
             // https://github.com/taj-ny/kwin-effects-forceblur/issues/160
@@ -1097,8 +1106,8 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
             projectionMatrix.ortho(QRectF(0.0, 0.0, deviceBackgroundRect.width(), deviceBackgroundRect.height()));
 
             m_downsamplePass.shader->setUniform(m_downsamplePass.mvpMatrixLocation, projectionMatrix);
-            m_downsamplePass.shader->setUniform(m_downsamplePass.offsetLocation, float(m_offset));
-            m_downsamplePass.shader->setUniform(m_downsamplePass.colorMatrixLocation, m_colorMatrix);
+            m_downsamplePass.shader->setUniform(m_downsamplePass.offsetLocation, offset);
+            m_downsamplePass.shader->setUniform(m_downsamplePass.colorMatrixLocation, colors);
             m_downsamplePass.shader->setUniform(m_downsamplePass.transformColorsLocation, true);
 
             for (size_t i = 1; i < renderInfo.framebuffers.size(); ++i) {
@@ -1132,7 +1141,7 @@ void BlurEffect::blur(BlurRenderData &renderInfo, const RenderTarget &renderTarg
         m_upsamplePass.shader->setUniform(m_upsamplePass.bottomCornerRadiusLocation, static_cast<float>(0));
         m_upsamplePass.shader->setUniform(m_upsamplePass.mvpMatrixLocation, projectionMatrix);
         m_upsamplePass.shader->setUniform(m_upsamplePass.noiseLocation, false);
-        m_upsamplePass.shader->setUniform(m_upsamplePass.offsetLocation, float(m_offset));
+        m_upsamplePass.shader->setUniform(m_upsamplePass.offsetLocation, offset);
 
         // apply refraction ONLY on the last pass, otherwise this ends in weird stacking
         m_upsamplePass.shader->setUniform(m_upsamplePass.refractionStrengthLocation, static_cast<float>(0));

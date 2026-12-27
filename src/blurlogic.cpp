@@ -44,6 +44,11 @@ QList<BlurValuesStruct> blurStrengthValues(const QList<OffsetStruct> &offsets, i
     return values;
 }
 
+int strengthIndex(int strength, int count)
+{
+    return std::clamp(strength, 0, count - 1);
+}
+
 QMatrix4x4 colorMatrix(float brightness, float saturation, float contrast)
 {
     QMatrix4x4 saturationMatrix;
