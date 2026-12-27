@@ -90,11 +90,12 @@ void BlurEffectConfig::save()
                                          QStringLiteral("/Effects"),
                                          QDBusConnection::sessionBus());
 
-    if (QGuiApplication::platformName() == QStringLiteral("xcb")) {
-        interface.reconfigureEffect(QStringLiteral("forceblur_x11"));
-    } else {
-        interface.reconfigureEffect(QStringLiteral("forceblur"));
-    }
+    const QString effectName = QGuiApplication::platformName() == QStringLiteral("xcb")
+        ? QStringLiteral("forceblur_x11")
+        : QStringLiteral("forceblur");
+
+    interface.unloadEffect(effectName).waitForFinished();
+    interface.loadEffect(effectName).waitForFinished();
 }
 
 } // namespace KWin
